@@ -1,0 +1,467 @@
+---
+alwaysApply: true
+---
+
+# GCP Deployment Rules & Best Practices
+
+This document defines the rules and requirements for deploying the application to Google Cloud Platform (GCP). All code must follow these rules to ensure successful deployment.
+
+## 🎯 Core Principles
+
+1. **No Hardcoded Paths**: All file paths must use environment variables or relative paths
+2. **Cloud-First Storage**: Prefer GCP Cloud Storage over local filesystem
+3. **Environment Variables**: All configuration via environment variables
+4. **Container-Ready**: All dependencies must be installable in Docker containers
+5. **Stateless Services**: Services should not rely on local filesystem persistence
+6. **Graceful Fallbacks**: Always provide fallbacks when cloud services are unavailable
+
+---
+
+## 📦 Dependencies & Libraries
+
+### Backend (Node.js/Express)
+
+#### Required System Libraries
+- **libvips with HEIF support** - For HEIC image conversion
+  - Must be installed in Dockerfile
+  - Alpine: `apk add vips-dev libheif-dev`
+  - Debian/Ubuntu: `apt-get install libvips-dev libheif-dev`
+- **Node.js 20+** - LTS version
+
+#### NPM Packages
+- `sharp` - Image processing (requires libvips)
+- `@google-cloud/storage` - GCP Cloud Storage
+- `mongoose` - MongoDB ODM
+- All other dependencies from `package.json`
+
+### Extraction Service (Python/FastAPI)
+
+#### Required System Libraries
+- **poppler-utils** - PDF text extraction
+- **tesseract-ocr** - OCR engine
+- **tesseract-ocr-tha** - Thai language support
+- **libheif** (if needed for HEIC) - Usually not needed for PDF extraction
+
+#### Python Packages
+- All packages from `requirements.txt`
+- Must work with Python 3.11+
+
+### Frontend (Next.js)
+
+#### Requirements
+- Node.js 20+
+- All dependencies from `package.json`
+- No system-level dependencies (pure Node.js)
+
+---
+
+## 🔐 Authentication & Credentials
+
+### GCP Storage Authentication
+
+**Rule**: Support both service account keys AND Application Default Credentials (ADC)
+
+#### Method 1: Service Account Key File (Development/Local)
+```typescript
+// Use GCP_KEY_FILE environment variable
+const storage = new Storage({
+  keyFilename: process.env.GCP_KEY_FILE,
+  projectId: process.env.GCP_PROJECT_ID,
+})
+```
+
+#### Method 2: Application Default Credentials (GCP Cloud Run/App Engine)
+```typescript
+// Automatically uses ADC when running in GCP
+// No key file needed - uses service account attached to the instance
+const storage = new Storage({
+  projectId: process.env.GCP_PROJECT_ID,
+})
+// If keyFilename is not provided, it automatically uses ADC
+```
+
+**Implementation Rule**: Always check for `GCP_KEY_FILE` first, then fall back to ADC:
+```typescript
+const storageConfig: any = {
+  projectId: process.env.GCP_PROJECT_ID,
+}
+
+if (process.env.GCP_KEY_FILE && fs.existsSync(process.env.GCP_KEY_FILE)) {
+  storageConfig.keyFilename = process.env.GCP_KEY_FILE
+}
+// If keyFilename not set, Storage will use ADC automatically
+
+const storage = new Storage(storageConfig)
+```
+
+### Environment Variables
+
+**Required Variables**:
+```bash
+# Database
+MONGODB_URI=mongodb://...  # MongoDB connection string
+
+# GCP Storage
+GCP_PROJECT_ID=your-project-id
+GCP_BUCKET_NAME=your-bucket-name
+GCP_KEY_FILE=/path/to/key.json  # Optional - only for local/dev, not needed in Cloud Run
+
+# Services
+PORT=3001
+FRONTEND_URL=https://your-frontend-url.com
+EXTRACTION_SERVICE_URL=https://your-extraction-service-url.com
+BACKEND_URL=https://your-backend-url.com
+```
+
+**Rule**: Never hardcode these values. Always use `process.env.VARIABLE_NAME` with fallbacks.
+
+---
+
+## 📁 File Storage
+
+### Storage Strategy
+
+**Rule**: Always prefer GCP Cloud Storage, with local filesystem as fallback only for development.
+
+#### Upload Flow
+1. Try GCP Cloud Storage first
+2. If GCP fails, log error and fall back to local storage (development only)
+3. In production (GCP), GCP should always succeed
+
+#### File Paths
+
+**Rule**: All file paths must be:
+- Relative to project root, OR
+- Use environment variables, OR
+- Use `path.join()` with `__dirname` for relative paths
+
+**❌ BAD**:
+```typescript
+const filePath = '/Users/username/project/data/file.pdf'  // Hardcoded absolute path
+const filePath = 'C:\\Users\\username\\project\\data\\file.pdf'  // Windows hardcoded path
+```
+
+**✅ GOOD**:
+```typescript
+const projectRoot = path.resolve(__dirname, '../../../')
+const filePath = path.join(projectRoot, 'data', 'file.pdf')  // Relative path
+const filePath = process.env.DATA_DIR || path.join(__dirname, '../../../data')  // Env var with fallback
+```
+
+### Storage Path Structure
+
+**Rule**: Use consistent path structure for both GCP and local:
+```
+{category}/{year}/{filename}
+```
+
+Examples:
+- `Hotel/2025/receipt_1234567890_abc123.webp`
+- `Flight/2025/invoice_1234567890_def456.pdf`
+
+---
+
+## 🖼️ Image Processing (HEIC Support)
+
+### HEIC Conversion Requirements
+
+**Rule**: HEIC files must be converted to WebP for storage, with graceful fallback.
+
+#### Dockerfile Requirements
+```dockerfile
+# Alpine Linux
+RUN apk add --no-cache \
+    vips-dev \
+    libheif-dev \
+    vips-tools
+
+# Debian/Ubuntu
+RUN apt-get update && apt-get install -y \
+    libvips-dev \
+    libheif-dev \
+    && rm -rf /var/lib/apt/lists/*
+```
+
+#### Code Implementation
+```typescript
+// Try direct HEIC → WebP conversion
+try {
+  return await sharp(inputBuffer).webp({ quality }).toBuffer()
+} catch (error) {
+  // Fallback: HEIC → JPEG → WebP
+  const jpeg = await sharp(inputBuffer).jpeg({ quality: 90 }).toBuffer()
+  return await sharp(jpeg).webp({ quality }).toBuffer()
+}
+```
+
+**Rule**: Never fail completely on HEIC conversion. Always provide fallback.
+
+---
+
+## 🗄️ Database Connection
+
+### MongoDB Connection
+
+**Rule**: Always use environment variable for MongoDB URI.
+
+```typescript
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/tax_management'
+```
+
+**GCP Options**:
+1. **MongoDB Atlas** (Recommended for production)
+   - Managed MongoDB service
+   - Connection string: `mongodb+srv://user:pass@cluster.mongodb.net/db`
+2. **Self-hosted MongoDB** (GKE/Compute Engine)
+   - Use internal network IPs
+   - Connection string: `mongodb://mongodb-service:27017/tax_management`
+
+**Rule**: Never hardcode MongoDB connection strings.
+
+**MongoDB Model Patterns**:
+- All business data models MUST include `companyId` field
+- All compound indexes MUST start with `companyId: 1`
+- See `MONGODB_MODEL_PATTERNS.md` for complete standards
+
+---
+
+## 🐳 Docker Configuration
+
+### Dockerfile Best Practices
+
+**Rule**: All Dockerfiles must:
+1. Use specific base image versions (not `latest`)
+2. Install all system dependencies
+3. Copy files in correct order (dependencies first)
+4. Use non-root user when possible
+5. Expose only necessary ports
+6. Use health checks
+
+### Multi-stage Builds (Optional but Recommended)
+
+For production, use multi-stage builds to reduce image size:
+```dockerfile
+# Build stage
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --only=production
+
+# Production stage
+FROM node:20-alpine
+WORKDIR /app
+COPY --from=builder /app/node_modules ./node_modules
+COPY . .
+CMD ["npm", "start"]
+```
+
+---
+
+## ☁️ GCP Service Configuration
+
+### Cloud Run / App Engine
+
+**Rule**: Services must be stateless and use environment variables for all configuration.
+
+#### Environment Variables in Cloud Run
+```bash
+gcloud run deploy backend \
+  --set-env-vars="MONGODB_URI=...,GCP_PROJECT_ID=...,GCP_BUCKET_NAME=..." \
+  --service-account=expense-service@project.iam.gserviceaccount.com
+```
+
+#### Deployment Scripts Location
+All deployment scripts are organized in `deployment/scripts/`:
+- **Setup scripts**: `deployment/scripts/setup/` - Initial setup (GCP, secrets, prerequisites)
+- **Deploy scripts**: `deployment/scripts/deploy/` - Deployment (build, push, sync)
+- **Maintenance scripts**: `deployment/scripts/maintenance/` - Cleanup and maintenance
+
+See `deployment/README.md` for detailed usage.
+
+#### Service Account Permissions
+Required roles:
+- `roles/storage.objectAdmin` - For GCS bucket access
+- `roles/secretmanager.secretAccessor` - If using Secret Manager (optional)
+
+**Rule**: Never store credentials in code or environment variables. Use Secret Manager for sensitive data.
+
+### Cloud Storage Bucket
+
+**Rule**: Bucket must be:
+- Created in the same region as services (e.g., `asia-southeast1`)
+- Configured with CORS for frontend access
+- Using uniform bucket-level access (recommended)
+
+```bash
+# Create bucket
+gsutil mb -l asia-southeast1 gs://your-bucket-name
+
+# Set CORS
+gsutil cors set cors.json gs://your-bucket-name
+
+# Enable uniform access
+gsutil uniformbucketlevelaccess set on gs://your-bucket-name
+```
+
+---
+
+## 🔄 Service Communication
+
+### Internal Service URLs
+
+**Rule**: Use environment variables for all service URLs.
+
+**Development**:
+```bash
+EXTRACTION_SERVICE_URL=http://localhost:8000
+BACKEND_URL=http://localhost:3001
+FRONTEND_URL=http://localhost:3000
+```
+
+**Production (GCP)**:
+```bash
+EXTRACTION_SERVICE_URL=https://extraction-service-xxx.run.app
+BACKEND_URL=https://backend-xxx.run.app
+FRONTEND_URL=https://your-frontend-domain.com
+```
+
+**Rule**: Never hardcode service URLs. Always use environment variables.
+
+---
+
+## 📝 Code Patterns
+
+### File System Operations
+
+**❌ BAD**:
+```typescript
+// Hardcoded path
+const file = fs.readFileSync('/app/data/file.pdf')
+
+// No error handling
+fs.writeFileSync(path, data)
+```
+
+**✅ GOOD**:
+```typescript
+// Use environment variable with fallback
+const dataDir = process.env.DATA_DIR || path.join(__dirname, '../../../data')
+const filePath = path.join(dataDir, 'file.pdf')
+
+// With error handling
+try {
+  fs.writeFileSync(filePath, data)
+} catch (error) {
+  console.error('Failed to write file:', error)
+  throw error
+}
+```
+
+### GCP Storage Operations
+
+**❌ BAD**:
+```typescript
+// No fallback
+const file = bucket.file(path)
+await file.save(buffer)
+```
+
+**✅ GOOD**:
+```typescript
+// With fallback
+try {
+  const file = bucket.file(path)
+  await file.save(buffer)
+  return { storagePath: path, storageType: 'gcp' }
+} catch (error) {
+  console.error('GCP upload failed, using local fallback:', error)
+  // Fallback to local storage (development only)
+  const localPath = path.join(LOCAL_STORAGE_DIR, path)
+  fs.writeFileSync(localPath, buffer)
+  return { storagePath: path, storageType: 'local' }
+}
+```
+
+---
+
+## 🧪 Testing for GCP Compatibility
+
+### Pre-Deployment Checklist
+
+- [ ] All file paths use environment variables or relative paths
+- [ ] No hardcoded localhost URLs
+- [ ] GCP Storage uses ADC when `GCP_KEY_FILE` not provided
+- [ ] HEIC conversion has fallback (doesn't fail completely)
+- [ ] MongoDB connection uses environment variable
+- [ ] All services use environment variables for configuration
+- [ ] Dockerfiles install all required system dependencies
+- [ ] Services are stateless (no local filesystem persistence)
+- [ ] Error handling provides graceful fallbacks
+- [ ] Logging doesn't expose sensitive information
+
+### Testing Locally
+
+**Rule**: Test with GCP emulators or actual GCP services before deployment:
+```bash
+# Test with GCP Storage emulator (if available)
+# Or use actual GCP bucket with test credentials
+
+# Test with MongoDB Atlas (free tier)
+# Or use local MongoDB with same connection string format
+```
+
+---
+
+## 🚀 Deployment Checklist
+
+### Before Deployment
+
+1. **Update Dockerfiles**:
+   - [ ] Install libvips with HEIF support
+   - [ ] Install all system dependencies
+   - [ ] Use specific base image versions
+
+2. **Update Environment Variables**:
+   - [ ] Set all required variables in Cloud Run/App Engine
+   - [ ] Use Secret Manager for sensitive data
+   - [ ] Configure service account with proper permissions
+
+3. **Update Code**:
+   - [ ] Support ADC for GCP Storage
+   - [ ] Remove all hardcoded paths
+   - [ ] Add error handling and fallbacks
+   - [ ] Test HEIC conversion
+
+4. **Configure GCP Resources**:
+   - [ ] Create Cloud Storage bucket
+   - [ ] Set up CORS
+   - [ ] Create service accounts
+   - [ ] Grant permissions
+
+5. **Test**:
+   - [ ] Build Docker images locally
+   - [ ] Test with GCP Storage
+   - [ ] Test HEIC uploads
+   - [ ] Test all services
+
+---
+
+## 📚 Additional Resources
+
+- [GCP Cloud Run Documentation](https://cloud.google.com/run/docs)
+- [GCP Cloud Storage Documentation](https://cloud.google.com/storage/docs)
+- [Sharp Documentation](https://sharp.pixelplumbing.com/)
+- [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials)
+
+---
+
+## 🔄 Updates & Maintenance
+
+**Rule**: This document must be updated whenever:
+- New dependencies are added
+- New GCP services are integrated
+- File storage patterns change
+- Authentication methods change
+
+**Last Updated**: 2025-01-XX
+

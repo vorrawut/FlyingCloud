@@ -1,0 +1,39 @@
+# Environment
+.env
+.env.local
+.env*.local
+
+# Dependencies
+node_modules/
+.gradle/
+build/
+dist/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Build outputs
+*.jar
+*.war
+*.ear
+.next/
+out/
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~

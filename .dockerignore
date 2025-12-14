@@ -1,0 +1,47 @@
+# Git
+.git
+.gitignore
+.github
+
+# Documentation
+*.md
+docs/
+CHANGELOG.md
+CONTRIBUTING.md
+
+# Environment
+.env
+.env.*
+*.local
+
+# IDE
+.idea
+.vscode
+*.iml
+*.iws
+*.ipr
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Build artifacts (will be rebuilt in container)
+node_modules/
+.gradle/
+build/
+dist/
+.next/
+out/
+
+# Scripts (not needed in container)
+scripts/
+Makefile
+
+# Docker
+docker-compose*.yml
+Dockerfile*
+.dockerignore

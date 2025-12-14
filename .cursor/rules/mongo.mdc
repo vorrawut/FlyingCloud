@@ -1,0 +1,476 @@
+---
+alwaysApply: true
+---
+
+# MongoDB Best Practices & Standards
+
+## Collection Naming Convention
+
+### Standard Rules
+- **Collection names**: lowercase, plural, snake_case
+  - ✅ `expenses`, `salary_payments`, `tax_payments`, `utility_bills`
+  - ❌ `Expenses`, `SalaryPayments`, `expense`
+- **Model names**: PascalCase, singular
+  - ✅ `Expense`, `SalaryPayment`, `TaxPayment`
+  - ❌ `expense`, `expenses`, `Expenses`
+
+### Current Collections
+```
+expenses              → Expense model
+incomes               → Income model
+tax_payments          → TaxPayment model
+employees             → Employee model
+salary_payments       → SalaryPayment model
+company_info          → CompanyInfo model
+utility_bills         → UtilityBill model
+fuel_expenses         → FuelExpense model
+equipment_purchases   → EquipmentPurchase model
+reimbursements        → Reimbursement model
+account_balances      → AccountBalance model
+```
+
+## Field Naming Convention
+
+### Standard Rules
+- **Field names**: camelCase
+  - ✅ `employeeId`, `paymentDate`, `baseSalary`, `netSalary`
+  - ❌ `employee_id`, `payment_date`, `base_salary`
+- **Boolean fields**: prefix with `is`, `has`, `can`
+  - ✅ `isActive`, `hasSignature`, `canEdit`
+  - ❌ `active`, `signature`, `edit`
+- **Date fields**: suffix with `Date` or use descriptive name
+  - ✅ `paymentDate`, `activeDate`, `birthDate`, `dueDate`
+  - ❌ `payment`, `active`, `birth`, `due`
+
+## Data Types & Performance
+
+### Date Fields
+- **Always use Date type** (not String) for:
+  - Payment dates
+  - Transaction dates
+  - Birth dates
+  - Active dates
+  - Due dates
+- **Benefits**:
+  - Efficient date range queries
+  - Automatic sorting by date
+  - Timezone handling
+  - Index optimization
+
+### Enums
+- **Use TypeScript enums** for:
+  - Status fields (pending, paid, cancelled)
+  - Payment methods (Transfer, Cash)
+  - Currency types (THB, USD, JPY)
+  - Categories (Hotel, Flight, Restaurant)
+- **Benefits**:
+  - Type safety
+  - Data consistency
+  - Easy validation
+  - IDE autocomplete
+
+### Numeric Fields
+- **Always specify min/max validation**:
+  ```typescript
+  amount: { type: Number, required: true, min: 0 }
+  month: { type: Number, required: true, min: 1, max: 12 }
+  year: { type: Number, required: true, min: 2000, max: 2100 }
+  ```
+- **Use appropriate precision**:
+  - Currency: 2 decimal places (handled in application layer)
+  - Percentages: 2-4 decimal places
+  - Quantities: integer or appropriate decimals
+
+### String Fields
+- **Always use trim: true** for user input:
+  ```typescript
+  description: { type: String, required: true, trim: true }
+  ```
+- **Use lowercase/uppercase normalization** where appropriate:
+  ```typescript
+  email: { type: String, lowercase: true, trim: true }
+  employeeId: { type: String, uppercase: true, trim: true }
+  ```
+
+## Indexing Strategy
+
+### Compound Indexes
+- **Create compound indexes** for common query patterns:
+  ```typescript
+  // For filtering by date range and category
+  ExpenseSchema.index({ date: 1, category: 1 })
+  
+  // For monthly reports
+  IncomeSchema.index({ year: 1, month: 1 })
+  
+  // For status filtering with date sorting
+  SalaryPaymentSchema.index({ paymentStatus: 1, year: -1, month: -1 })
+  ```
+
+### Unique Indexes
+- **Use unique indexes** to prevent duplicates:
+  ```typescript
+  // Prevent duplicate employee IDs
+  EmployeeSchema.index({ employeeId: 1 }, { unique: true })
+  
+  // Prevent duplicate salary payments
+  SalaryPaymentSchema.index({ employeeId: 1, year: 1, month: 1 }, { unique: true })
+  
+  // Prevent duplicate tax payments
+  TaxPaymentSchema.index({ year: 1, month: 1 }, { unique: true })
+  ```
+
+### Sparse Indexes
+- **Use sparse indexes** for optional fields:
+  ```typescript
+  // Only index documents that have this field
+  ExpenseSchema.index({ projectId: 1 }, { sparse: true })
+  EmployeeSchema.index({ email: 1 }, { sparse: true, unique: true })
+  ```
+
+### Index Direction
+- **Use descending (-1) for recent-first queries**:
+  ```typescript
+  ExpenseSchema.index({ date: -1 }) // Most recent first
+  IncomeSchema.index({ year: -1, month: -1 }) // Latest year/month first
+  ```
+
+## Schema Structure
+
+### Required Fields
+- **Mark required fields explicitly**:
+  ```typescript
+  employeeId: { type: String, required: true }
+  amount: { type: Number, required: true }
+  ```
+
+### Default Values
+- **Set sensible defaults**:
+  ```typescript
+  currency: { type: String, default: 'THB' }
+  paymentStatus: { type: String, default: 'pending' }
+  isActive: { type: Boolean, default: true }
+  ```
+
+### Subdocuments
+- **Use subdocuments for related data**:
+  ```typescript
+  // Bank account as subdocument
+  bankAccount: { type: BankAccountSchema }
+  
+  // Array of subdocuments
+  bankAccounts: { type: [BankAccountSchema], default: [] }
+  adjustments: { type: [BalanceAdjustmentSchema], default: [] }
+  ```
+- **Disable _id for subdocuments** when not needed:
+  ```typescript
+  const BankAccountSchema = new Schema({...}, { _id: false })
+  ```
+
+### Timestamps
+- **Always enable timestamps**:
+  ```typescript
+  {
+    timestamps: true, // Automatically adds createdAt and updatedAt
+  }
+  ```
+
+## Model Organization
+
+### File Structure
+```
+backend/src/models/
+├── Expense.ts
+├── Income.ts
+├── TaxPayment.ts
+├── Employee.ts
+├── SalaryPayment.ts
+├── CompanyInfo.ts
+├── UtilityBill.ts
+├── FuelExpense.ts
+├── EquipmentPurchase.ts
+├── Reimbursement.ts
+├── AccountBalance.ts
+└── types.ts (shared enums and types)
+```
+
+### Export Pattern
+- **Always export interface and model**:
+  ```typescript
+  export interface IExpense extends Document { ... }
+  export default mongoose.models.Expense ||
+    mongoose.model<IExpense>('Expense', ExpenseSchema)
+  ```
+
+### Documentation
+- **Add JSDoc comments** to models:
+  ```typescript
+  /**
+   * Expense Model
+   * 
+   * Stores company expenses including receipts, project expenses, and salary expenses.
+   * 
+   * Indexes:
+   * - Compound index on (date, category) for filtering
+   * - Index on date for date range queries
+   */
+  ```
+
+## Query Best Practices
+
+### Date Queries
+- **Use Date objects** for date range queries:
+  ```typescript
+  // ✅ Good
+  const startDate = new Date('2025-01-01')
+  const endDate = new Date('2025-12-31')
+  await Expense.find({ date: { $gte: startDate, $lte: endDate } })
+  
+  // ❌ Bad (string comparison)
+  await Expense.find({ date: { $gte: '2025-01-01', $lte: '2025-12-31' } })
+  ```
+
+### Projection
+- **Use projection** to limit returned fields:
+  ```typescript
+  await Employee.find({ isActive: true }, 'employeeId nameEnglish surnameEnglish baseSalary')
+  ```
+
+### Pagination
+- **Always use pagination** for large datasets:
+  ```typescript
+  const page = 1
+  const limit = 20
+  const skip = (page - 1) * limit
+  await Expense.find().skip(skip).limit(limit).sort({ date: -1 })
+  ```
+
+### Sorting
+- **Use indexes for sorting**:
+  ```typescript
+  // ✅ Good (uses index)
+  await Expense.find().sort({ date: -1 })
+  
+  // ❌ Bad (no index, slow)
+  await Expense.find().sort({ description: 1 })
+  ```
+
+## Migration Best Practices
+
+### Date Conversion
+- **Always convert date strings to Date objects**:
+  ```typescript
+  // Convert DD-MM-YYYY to Date
+  const [day, month, year] = dateString.split('-')
+  const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day))
+  
+  // Convert YYYY-MM-DD to Date
+  const date = new Date(dateString)
+  ```
+
+### Validation
+- **Validate data before saving**:
+  ```typescript
+  const expenseDate = new Date(record.Date)
+  if (isNaN(expenseDate.getTime())) {
+    console.error(`Invalid date: ${record.Date}`)
+    skipped++
+    continue
+  }
+  ```
+
+### Error Handling
+- **Handle errors gracefully**:
+  ```typescript
+  try {
+    await expense.save()
+    imported++
+  } catch (error: any) {
+    console.error(`Error importing expense:`, error.message)
+    skipped++
+  }
+  ```
+
+## Performance Optimization
+
+### Index Usage
+- **Create indexes based on query patterns**:
+  - Filter fields → index
+  - Sort fields → index
+  - Join fields → index
+  - Unique constraints → unique index
+
+### Query Optimization
+- **Use explain() to analyze queries**:
+  ```typescript
+  const result = await Expense.find({ date: { $gte: startDate } }).explain()
+  ```
+
+### Aggregation
+- **Use aggregation pipeline** for complex queries:
+  ```typescript
+  await Expense.aggregate([
+    { $match: { date: { $gte: startDate } } },
+    { $group: { _id: '$category', total: { $sum: '$amount' } } },
+    { $sort: { total: -1 } }
+  ])
+  ```
+
+## Security Best Practices
+
+### Input Validation
+- **Validate all user input**:
+  - Use schema validation
+  - Sanitize strings (trim, lowercase, uppercase)
+  - Validate numeric ranges
+  - Validate enum values
+
+### Data Sanitization
+- **Sanitize sensitive data**:
+  - Trim all strings
+  - Normalize emails (lowercase)
+  - Normalize IDs (uppercase)
+  - Validate formats (dates, numbers)
+
+## Maintainability
+
+### Code Organization
+- **Group related fields**:
+  - Personal info (name, email, phone)
+  - Employment info (department, position, salary)
+  - Payment info (method, account, reference)
+
+### Type Safety
+- **Use TypeScript interfaces**:
+  ```typescript
+  export interface IExpense extends Document {
+    date: Date
+    category: ExpenseCategory
+    amount: number
+    // ...
+  }
+  ```
+
+### Shared Types
+- **Use shared enums** for consistency:
+  ```typescript
+  // types.ts
+  export enum Currency {
+    THB = 'THB',
+    USD = 'USD',
+    JPY = 'JPY',
+  }
+  
+  // Expense.ts
+  import { Currency } from './types.js'
+  currency: { type: String, enum: Object.values(Currency) }
+  ```
+
+## Common Patterns
+
+### Status Fields
+- **Use consistent status enums**:
+  ```typescript
+  export enum PaymentStatus {
+    PENDING = 'pending',
+    PAID = 'paid',
+    CANCELLED = 'cancelled',
+  }
+  ```
+
+### Reference Fields
+- **Use string IDs** (can upgrade to ObjectId later):
+  ```typescript
+  employeeId: { type: String, required: true, index: true }
+  projectId: { type: String, index: true, sparse: true }
+  ```
+
+### Optional Fields
+- **Use undefined** (not null) for optional fields:
+  ```typescript
+  notes?: string  // Optional in interface
+  notes: { type: String }  // Optional in schema (no required: true)
+  ```
+
+## Testing & Validation
+
+### Schema Validation
+- **Test schema validation**:
+  ```typescript
+  const expense = new Expense({ date: 'invalid' })
+  await expense.validate() // Should throw error
+  ```
+
+### Index Validation
+- **Verify indexes are created**:
+  ```typescript
+  await Expense.collection.getIndexes() // Check indexes
+  ```
+
+## Migration Checklist
+
+When updating models:
+1. ✅ Update TypeScript interfaces
+2. ✅ Update Mongoose schemas
+3. ✅ Add/update indexes
+4. ✅ Update migration script
+5. ✅ Test date conversions
+6. ✅ Validate enum values
+7. ✅ Check required fields
+8. ✅ Update documentation
+
+## MongoDB Model Patterns (CRITICAL)
+
+**ALL models MUST follow these patterns** - See `MONGODB_MODEL_PATTERNS.md` for complete documentation:
+
+### Required Patterns
+1. **companyId**: ALL business data models MUST have `companyId: string` (required, trimmed)
+2. **Compound Indexes**: ALL compound indexes MUST start with `companyId: 1`
+3. **String Fields**: ALL string fields MUST use `trim: true`
+4. **Numeric Fields**: ALL numeric fields MUST have `min`/`max` validation
+5. **Collection Names**: Explicit `collection` names (lowercase, plural, snake_case)
+6. **Timestamps**: Use `timestamps: true` (except log models with custom `timestamp` field)
+7. **Enums**: Use `Object.values(EnumName)` in schema
+8. **Export Pattern**: `mongoose.models.ModelName || mongoose.model<Interface>('ModelName', Schema)`
+
+### Index Pattern (CRITICAL)
+```typescript
+// ✅ CORRECT - companyId first in ALL compound indexes
+ModelNameSchema.index({ companyId: 1, date: -1 })
+ModelNameSchema.index({ companyId: 1, year: 1, month: 1 })
+ModelNameSchema.index({ companyId: 1, status: 1, date: -1 })
+
+// ❌ WRONG - companyId missing or not first
+ModelNameSchema.index({ date: -1 })
+ModelNameSchema.index({ year: 1, month: 1 })
+```
+
+### Verification Checklist
+Before creating/updating any model:
+- [ ] Model has `companyId: string` (required, trimmed) - for business data
+- [ ] All compound indexes start with `companyId: 1`
+- [ ] All string fields have `trim: true`
+- [ ] All numeric fields have `min`/`max` validation
+- [ ] Explicit `collection` name set (lowercase, plural, snake_case)
+- [ ] `timestamps: true` set (or custom `timestamp` for logs)
+- [ ] Enums use `Object.values(EnumName)`
+- [ ] Export uses `mongoose.models.ModelName || mongoose.model(...)`
+
+## Collection Summary
+
+| Collection | Primary Index | Unique Constraints | Key Fields | companyId |
+|------------|---------------|-------------------|------------|-----------|
+| `expenses` | `companyId: 1, date: -1` | - | `date`, `category`, `amount` | ✅ Required |
+| `incomes` | `companyId: 1, year: 1, month: 1` | - | `date`, `year`, `month`, `netIncome` | ✅ Required |
+| `tax_payments` | `companyId: 1, year: 1, month: 1` | `companyId + year + month` | `year`, `month`, `totalAmount`, `status` | ✅ Required |
+| `employees` | `companyId: 1, employeeId: 1` | `employeeId`, `email` | `employeeId`, `baseSalary`, `isActive` | ✅ Required |
+| `salary_payments` | `companyId: 1, employeeId: 1, year: 1, month: 1` | `companyId + employeeId + year + month` | `employeeId`, `paymentDate`, `paymentStatus` | ✅ Required |
+| `company_info` | `companyId: 1` | `companyId` | Single document collection | ✅ Required |
+| `utility_bills` | `companyId: 1, year: 1, month: 1, type: 1` | - | `type`, `year`, `month`, `paymentStatus` | ✅ Required |
+| `fuel_expenses` | `companyId: 1, date: -1` | - | `date`, `amount`, `fuelType` | ✅ Required |
+| `equipment_purchases` | `companyId: 1, date: -1` | - | `date`, `category`, `amount` | ✅ Required |
+| `reimbursements` | `companyId: 1, year: 1, month: 1, status: 1` | - | `projectId`, `year`, `month`, `status` | ✅ Required |
+| `account_balances` | `companyId: 1, accountName: 1` | `companyId + accountName` | `accountName`, `currentBalance` | ✅ Required |
+| `users` | `companyId: 1, email: 1` | `email` | `email`, `role`, `isActive` | ✅ Required |
+| `login_logs` | `email: 1, timestamp: -1` | - | `email`, `success`, `timestamp` | ❌ No (log model) |
+| `activity_logs` | `userId: 1, timestamp: -1` | - | `userId`, `action`, `resourceType`, `timestamp` | ❌ No (log model) |

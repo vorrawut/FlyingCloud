@@ -1,0 +1,751 @@
+---
+alwaysApply: true
+---
+
+# Backend Node.js/Express API
+
+This document defines the backend API organization and best practices for this Express.js + TypeScript backend application.
+
+## Project Overview
+
+This is an Express.js backend API for tracking corporate expenses, company income, and tax payments:
+- **Express.js** with TypeScript
+- **MongoDB** with Mongoose ODM
+- **Port 3001** - Backend API server
+- **Modular Architecture** - Plug-in module system for feature organization
+- **JWT Authentication** - Google OAuth 2.0 integration
+- **Role-Based Access Control** - Admin, user, viewer roles
+- **Multi-Company Support** - All business data scoped by `companyId`
+
+**Architecture**: Microservices with separate backend API and extraction service. Backend manages MongoDB and provides REST API. Extraction service handles PDF processing and saves directly to MongoDB.
+
+**Module Architecture**: The backend uses a **plug-in module architecture** where each feature epic is a self-contained module that can be enabled/disabled independently.
+
+## Project Structure
+
+```
+backend/
+├── src/
+│   ├── modules/            # Module-based architecture
+│   │   ├── core/           # Core/shared module (always enabled)
+│   │   │   ├── config/     # Database configuration
+│   │   │   ├── middleware/ # Shared middleware (auth, logging, activity)
+│   │   │   ├── models/     # Core models (User, ActivityLog, LoginLog)
+│   │   │   ├── routes/     # Core routes (auth, files, health, migrations)
+│   │   │   ├── utils/      # Shared utilities (auth, storage, image conversion)
+│   │   │   └── index.ts    # Module registration function
+│   │   │
+│   │   ├── mission-control/ # Mission control module
+│   │   │   ├── models/     # MonthlyCheckIn model
+│   │   │   ├── routes/     # checkIns, logs routes
+│   │   │   └── index.ts     # Module registration
+│   │   │
+│   │   ├── spending-trips/ # Spending & trips module
+│   │   │   ├── models/     # Expense, Project, Reimbursement models
+│   │   │   ├── routes/     # expenses, projects, reimbursements routes
+│   │   │   └── index.ts     # Module registration
+│   │   │
+│   │   ├── operations/     # Operations module
+│   │   │   ├── models/     # Employee, SalaryPayment, UtilityBill, etc.
+│   │   │   ├── routes/     # salaries, employees, utilities, etc. routes
+│   │   │   └── index.ts     # Module registration
+│   │   │
+│   │   └── insights/       # Insights & reporting module
+│   │       ├── models/     # Income, TaxPayment, AccountBalance models
+│   │       ├── routes/     # income, tax, reports, accountBalance routes
+│   │       └── index.ts     # Module registration
+│   │
+│   ├── moduleRegistry.ts   # Module registry (registers all modules)
+│   ├── server.ts           # Express app setup and server start
+│   └── scripts/            # Utility scripts (migrations, data export, etc.)
+│       └── migrations/     # Data migration scripts
+│
+├── package.json
+└── tsconfig.json
+```
+
+**Note**: Legacy directories (`routes/`, `models/`, `config/`, `utils/`) have been removed. All code is now in modules.
+
+## Module Architecture
+
+### Module Structure
+
+Each module follows this structure:
+
+```
+modules/<module-name>/
+├── models/              # Mongoose models (module-specific)
+├── routes/              # Express route handlers
+├── services/            # Business logic (optional)
+├── dtos/                # Data transfer objects (optional)
+├── utils/               # Module-specific utilities (optional)
+└── index.ts             # Module registration function
+```
+
+### Module Types
+
+1. **Core Module** (`modules/core/`)
+   - Always enabled (registered first)
+   - Contains shared utilities, middleware, config, core models
+   - Provides: Database connection, auth middleware, request logging, activity logging
+   - Routes: `/health`, `/api/auth`, `/api/files`, `/api/pdf`, `/api/extraction`, `/api/migrations`
+   - Models: User, ActivityLog, LoginLog
+   - Utils: auth, storage, imageConverter, logger, companyUtils, etc.
+
+2. **Mission Control Module** (`modules/mission-control/`)
+   - Check-ins and monthly tracking
+   - Routes: `/api/check-ins`, `/api/logs`
+   - Models: MonthlyCheckIn
+
+3. **Spending Trips Module** (`modules/spending-trips/`)
+   - Expenses, projects, reimbursements
+   - Routes: `/api/expenses`, `/api/projects`, `/api/reimbursements`
+   - Models: Expense, Project, Reimbursement
+
+4. **Operations Module** (`modules/operations/`)
+   - Salaries, employees, utilities, fuel, equipment, company info
+   - Routes: `/api/salaries`, `/api/employees`, `/api/utilities`, `/api/fuel`, `/api/equipment`, `/api/company`
+   - Models: Employee, SalaryPayment, UtilityBill, FuelExpense, EquipmentPurchase, CompanyInfo, DocumentTemplate
+
+5. **Insights Module** (`modules/insights/`)
+   - Income, tax, reports, account balance, data import/export
+   - Routes: `/api/income`, `/api/tax`, `/api/reports`, `/api/account-balance`, `/api/export`, `/api/import`
+   - Models: Income, TaxPayment, AccountBalance
+
+### Module Registration
+
+Each module exports a registration function:
+
+```typescript
+// modules/my-module/index.ts
+import type { Application } from 'express'
+import myModuleRouter from './routes/myModule.js'
+
+export function registerMyModule(app: Application): void {
+  app.use('/api/my-module', myModuleRouter)
+}
+```
+
+Modules are registered in `moduleRegistry.ts`:
+
+```typescript
+import { registerCoreModule } from './modules/core/index.js'
+import { registerMyModule } from './modules/my-module/index.js'
+
+const modules: BackendModule[] = [
+  { id: 'core', register: registerCoreModule }, // Always first
+  { id: 'my-module', register: registerMyModule },
+]
+
+export function registerAllModules(app: Application): void {
+  modules.forEach((module) => {
+    if (!disabledModules.has(module.id)) {
+      module.register(app)
+    }
+  })
+}
+```
+
+**Important**: Core module is always registered first as it provides essential middleware and routes.
+
+## Import Patterns
+
+### Core Module Imports
+
+**Shared Utilities**:
+```typescript
+// ✅ CORRECT: Import from core module
+import { connectDB } from '../modules/core/config/database.js'
+import { generateToken, verifyToken } from '../modules/core/utils/auth.js'
+import { logger } from '../modules/core/utils/logger.js'
+import { generateStorageFileName } from '../modules/core/utils/storage.js'
+```
+
+**Middleware**:
+```typescript
+// ✅ CORRECT: Import middleware from core module
+import { authenticate } from '../modules/core/middleware/auth.js'
+import requestLogger from '../modules/core/middleware/requestLogger.js'
+import activityLogger from '../modules/core/middleware/activityLogger.js'
+```
+
+**Core Models**:
+```typescript
+// ✅ CORRECT: Import core models
+import User from '../modules/core/models/User.js'
+import ActivityLog from '../modules/core/models/ActivityLog.js'
+import LoginLog from '../modules/core/models/LoginLog.js'
+```
+
+### Cross-Module Imports
+
+**Models from Other Modules**:
+```typescript
+// ✅ CORRECT: Import models from appropriate modules
+import Expense from '../modules/spending-trips/models/Expense.js'
+import Employee from '../modules/operations/models/Employee.js'
+import Income from '../modules/insights/models/Income.js'
+```
+
+**Within Same Module** (use relative paths):
+```typescript
+// ✅ CORRECT: Relative imports within same module
+import Expense from './models/Expense.js'
+import expensesRouter from './routes/expenses.js'
+```
+
+**❌ WRONG**:
+```typescript
+// ❌ Don't import from old paths (all removed)
+import Expense from '../models/Expense.js'  // OLD - removed
+import { connectDB } from '../config/database.js'  // OLD - removed
+import { logger } from '../utils/logger.js'  // OLD - removed
+
+// ❌ Don't import module internals directly (unless necessary)
+// Prefer importing from module index when available
+```
+
+## Route Organization
+
+### Route File Structure
+
+Each route file should:
+- Use Express Router
+- Apply authentication middleware where needed
+- Handle errors properly
+- Use proper HTTP status codes
+- Validate input
+- Support multi-company (filter by `companyId`)
+
+**Example Route**:
+```typescript
+// modules/spending-trips/routes/expenses.ts
+import express, { Request, Response } from 'express'
+import { authenticate } from '../../core/middleware/auth.js'
+import Expense from '../models/Expense.js'
+
+const router = express.Router()
+
+// All routes require authentication
+router.use(authenticate)
+
+// GET /api/expenses
+router.get('/', async (req: Request, res: Response) => {
+  try {
+    const companyId = req.user?.companyId
+    const expenses = await Expense.find({ companyId })
+    res.json({ expenses })
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to fetch expenses' })
+  }
+})
+
+export default router
+```
+
+### Route Registration
+
+Routes are registered in the module's `index.ts`:
+
+```typescript
+// modules/spending-trips/index.ts
+import type { Application } from 'express'
+import expensesRouter from './routes/expenses.js'
+import projectsRouter from './routes/projects.js'
+
+export function registerSpendingTripsModule(app: Application): void {
+  app.use('/api/expenses', expensesRouter)
+  app.use('/api/projects', projectsRouter)
+}
+```
+
+## Model Organization
+
+### Model Location
+
+Models are organized by module:
+- **Core models**: `modules/core/models/` (User, ActivityLog, LoginLog)
+- **Module models**: `modules/<module>/models/` (module-specific models)
+
+### Model Patterns
+
+**All business data models MUST include `companyId`**:
+```typescript
+// ✅ CORRECT: Include companyId
+const ExpenseSchema = new Schema({
+  companyId: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  date: { type: Date, required: true },
+  amount: { type: Number, required: true },
+  // ...
+})
+
+// Compound index with companyId first
+ExpenseSchema.index({ companyId: 1, date: -1 })
+```
+
+**Model Export Pattern**:
+```typescript
+// modules/spending-trips/models/Expense.ts
+import mongoose, { Schema, Document } from 'mongoose'
+
+export interface IExpense extends Document {
+  companyId: string
+  date: Date
+  amount: number
+  // ...
+}
+
+const ExpenseSchema = new Schema<IExpense>({
+  // ...
+}, { timestamps: true })
+
+// Indexes
+ExpenseSchema.index({ companyId: 1, date: -1 })
+
+export default mongoose.models.Expense || mongoose.model<IExpense>('Expense', ExpenseSchema)
+```
+
+### Cross-Module Model Imports
+
+When importing models from other modules:
+```typescript
+// ✅ CORRECT: Import from module path
+import Expense from '../../spending-trips/models/Expense.js'
+import Employee from '../../operations/models/Employee.js'
+import Income from '../../insights/models/Income.js'
+```
+
+## Middleware Organization
+
+### Core Middleware
+
+Core middleware is in `modules/core/middleware/`:
+- `auth.ts` - Authentication middleware (`authenticate` function)
+- `requestLogger.ts` - Request logging middleware
+- `activityLogger.ts` - Activity logging middleware
+
+**Usage**:
+```typescript
+import { authenticate } from '../../core/middleware/auth.js'
+import requestLogger from '../../core/middleware/requestLogger.js'
+
+// Apply to all routes in a router
+router.use(authenticate)
+
+// Or apply to specific routes
+router.get('/protected', authenticate, handler)
+```
+
+## Utility Organization
+
+### Core Utilities
+
+Core utilities are in `modules/core/utils/`:
+- `auth.ts` - JWT token generation/verification
+- `storage.ts` - GCP Cloud Storage utilities
+- `imageConverter.ts` - Image conversion (HEIC to WebP)
+- `logger.ts` - Logging utilities
+- `companyUtils.ts` - Company ID utilities
+- `fileDeduplication.ts` - File deduplication logic
+- `checkInAggregator.ts` - Check-in data aggregation
+- `salaryPdfGenerator.ts` - Salary PDF generation
+- `secretManager.ts` - Secret management (GCP Secret Manager)
+- `legacyDataFixer.ts` - Legacy data migration utilities
+- `expenseUtils.ts` - Expense calculation utilities
+
+**Usage**:
+```typescript
+import { generateToken } from '../modules/core/utils/auth.js'
+import { generateStorageFileName } from '../modules/core/utils/storage.js'
+import { logger } from '../modules/core/utils/logger.js'
+```
+
+## Best Practices
+
+### 1. Module Organization
+- ✅ Keep modules self-contained (all related code in module directory)
+- ✅ Export registration function via `index.ts`
+- ✅ Use relative paths for imports within the same module
+- ✅ Use module paths (`../modules/<module>/`) for cross-module imports
+- ✅ Import shared utilities/middleware from `modules/core/`
+- ✅ Keep modules independent (modules shouldn't import from other modules' internals)
+
+### 2. Multi-Company Support
+- ✅ **ALL business data models MUST include `companyId` field** (required, trimmed)
+- ✅ **ALL queries MUST filter by `companyId`** (use `req.user?.companyId`)
+- ✅ **ALL compound indexes MUST start with `companyId: 1`**
+- ✅ Use `getOrCreateDefaultCompanyId()` from `modules/core/utils/companyUtils.js` for default company
+
+**Example**:
+```typescript
+// ✅ CORRECT: Filter by companyId
+const expenses = await Expense.find({ companyId: req.user?.companyId })
+
+// ✅ CORRECT: Compound index with companyId first
+ExpenseSchema.index({ companyId: 1, date: -1 })
+
+// ❌ WRONG: Missing companyId filter
+const expenses = await Expense.find({})  // Missing companyId!
+```
+
+### 3. Authentication & Authorization
+- ✅ Use `authenticate` middleware from `modules/core/middleware/auth.js`
+- ✅ Access user via `req.user` (set by authenticate middleware)
+- ✅ Check permissions using role-based access control:
+  ```typescript
+  if (req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden' })
+  }
+  ```
+
+### 4. Error Handling
+- ✅ Use try-catch blocks for async operations
+- ✅ Return appropriate HTTP status codes
+- ✅ Provide meaningful error messages using `getErrorMessage()` from `modules/core/types/api.js`
+- ✅ Log errors using `logger` from `modules/core/utils/logger.js`
+- ✅ **NEVER use `any` for error types** - Use `getErrorMessage()` utility
+
+**Example**:
+```typescript
+import { getErrorMessage } from '../modules/core/types/api.js'
+import { logger } from '../modules/core/utils/logger.js'
+
+router.get('/', async (req: Request, res: Response) => {
+  try {
+    const expenses = await Expense.find({ companyId: req.user?.companyId })
+    res.json({ expenses })
+  } catch (error) {
+    logger.error('Failed to fetch expenses:', error)
+    res.status(500).json({ error: getErrorMessage(error) })
+  }
+})
+```
+
+### 5. Input Validation
+- ✅ Validate all input data
+- ✅ Use TypeScript types for type safety
+- ✅ Validate required fields
+- ✅ Sanitize user input (trim strings, validate numbers, etc.)
+
+### 6. Database Queries
+- ✅ Always filter by `companyId` for business data
+- ✅ Use indexes for performance (compound indexes with `companyId` first)
+- ✅ Use pagination for large datasets
+- ✅ Use projection to limit returned fields when possible
+
+**Example**:
+```typescript
+// ✅ CORRECT: Filter by companyId, use pagination
+const page = parseInt(req.query.page as string) || 1
+const limit = parseInt(req.query.limit as string) || 20
+const skip = (page - 1) * limit
+
+const expenses = await Expense.find({ companyId: req.user?.companyId })
+  .skip(skip)
+  .limit(limit)
+  .sort({ date: -1 })
+  .select('date category amount description')  // Projection
+```
+
+### 7. File Storage
+- ✅ Use GCP Cloud Storage utilities from `modules/core/utils/storage.js`
+- ✅ Support both GCP and local storage (with fallback)
+- ✅ Use `generateStorageFileName()` for consistent file naming
+- ✅ Store file paths in models (e.g., `receiptStoragePath`, `receiptStorageType`)
+
+### 8. Logging
+- ✅ Use `logger` from `modules/core/utils/logger.js` for all logging
+- ✅ Log important operations (create, update, delete)
+- ✅ Use activity logger for audit trail (automatic via middleware)
+- ✅ Log errors with context
+
+### 9. TypeScript & Type Safety
+- ✅ Use TypeScript for all code
+- ✅ Define interfaces for all data structures
+- ✅ Use proper types for Express Request/Response
+- ✅ **NEVER use `any` or `unknown` types** - Always use proper types or cast with correct interfaces/classes
+- ✅ **Error Handling**: Use `Error` type with type guards and `getErrorMessage()` utility:
+  ```typescript
+  // ✅ CORRECT
+  catch (error) {
+    logger.error('Operation failed:', error)
+    res.status(500).json({ error: getErrorMessage(error) })
+  }
+  
+  // ❌ WRONG
+  catch (error: any) {
+    logger.error('Operation failed:', error)
+    res.status(500).json({ error: error.message })
+  }
+  ```
+- ✅ **Query Objects**: Use `MongoQuery` and `MongoSort` types from `modules/core/types/api`:
+  ```typescript
+  // ✅ CORRECT
+  import { MongoQuery, MongoSort } from '../modules/core/types/api.js'
+  const query: MongoQuery = { companyId }
+  let sort: MongoSort = { date: -1 }
+  
+  // ❌ WRONG
+  const query: any = { companyId }
+  let sort: any = { date: -1 }
+  ```
+- ✅ **Request/Response Types**: Always type Express Request and Response:
+  ```typescript
+  // ✅ CORRECT
+  router.get('/', async (req: Request, res: Response) => {...})
+  
+  // ❌ WRONG
+  router.get('/', async (req, res) => {...})
+  ```
+- ✅ **Storage Config**: Use proper types for GCP Storage configuration:
+  ```typescript
+  // ✅ CORRECT
+  const storageConfig: { projectId: string; keyFilename?: string } = {
+    projectId: gcpProjectId,
+  }
+  if (gcpKeyFile) {
+    storageConfig.keyFilename = gcpKeyFile
+  }
+  
+  // ❌ WRONG
+  const storageConfig: any = { projectId: gcpProjectId }
+  ```
+
+### 10. Code Organization
+- ✅ Keep route handlers focused (single responsibility)
+- ✅ Extract business logic to services or utils when needed
+- ✅ Keep files under 300 lines
+- ✅ Use descriptive function and variable names
+
+## API Route Patterns
+
+### Standard CRUD Routes
+
+```typescript
+// GET /api/resource - List all (filtered by companyId)
+router.get('/', authenticate, async (req, res) => {
+  const resources = await Resource.find({ companyId: req.user?.companyId })
+  res.json({ resources })
+})
+
+// GET /api/resource/:id - Get one
+router.get('/:id', authenticate, async (req, res) => {
+  const resource = await Resource.findOne({
+    _id: req.params.id,
+    companyId: req.user?.companyId
+  })
+  if (!resource) return res.status(404).json({ error: 'Not found' })
+  res.json({ resource })
+})
+
+// POST /api/resource - Create
+router.post('/', authenticate, async (req, res) => {
+  const resource = await Resource.create({
+    ...req.body,
+    companyId: req.user?.companyId
+  })
+  res.status(201).json({ resource })
+})
+
+// PUT /api/resource/:id - Update
+router.put('/:id', authenticate, async (req, res) => {
+  const resource = await Resource.findOneAndUpdate(
+    { _id: req.params.id, companyId: req.user?.companyId },
+    req.body,
+    { new: true }
+  )
+  if (!resource) return res.status(404).json({ error: 'Not found' })
+  res.json({ resource })
+})
+
+// DELETE /api/resource/:id - Delete
+router.delete('/:id', authenticate, async (req, res) => {
+  const resource = await Resource.findOneAndDelete({
+    _id: req.params.id,
+    companyId: req.user?.companyId
+  })
+  if (!resource) return res.status(404).json({ error: 'Not found' })
+  res.json({ message: 'Deleted' })
+})
+```
+
+## Scripts Organization
+
+### Scripts Location
+
+Scripts are in `src/scripts/`:
+- Root level scripts: `exportExpensesToCSV.ts`, `seedAdminUsers.ts`, etc.
+- Migration scripts: `src/scripts/migrations/` (backfillCompanyId, migrateExpenses, etc.)
+
+### Script Import Patterns
+
+**Import Models from Modules**:
+```typescript
+// ✅ CORRECT: Import from module paths
+import Expense from '../modules/spending-trips/models/Expense.js'
+import Employee from '../modules/operations/models/Employee.js'
+import Income from '../modules/insights/models/Income.js'
+import User from '../modules/core/models/User.js'
+```
+
+**Import Utilities from Core**:
+```typescript
+// ✅ CORRECT: Import from core module
+import { connectDB } from '../modules/core/config/database.js'
+import { getOrCreateDefaultCompanyId } from '../modules/core/utils/companyUtils.js'
+import { logger } from '../modules/core/utils/logger.js'
+```
+
+## Environment Variables
+
+Required environment variables:
+- `MONGODB_URI` - MongoDB connection string
+- `PORT` - Server port (default: 3001)
+- `JWT_SECRET` - JWT signing secret
+- `FRONTEND_URL` - Frontend URL for CORS
+- `GCP_PROJECT_ID` - GCP project ID (for Cloud Storage)
+- `GCP_BUCKET_NAME` - GCP bucket name
+- `GCP_KEY_FILE` - Path to GCP service account key (optional, uses ADC if not provided)
+- `DISABLED_MODULES` - Comma-separated list of disabled modules (optional)
+
+## Adding New Features
+
+When adding new features:
+
+1. **Determine Module**: Decide which module the feature belongs to (or create new module)
+2. **Create Model**: Add to appropriate module's `models/` directory
+3. **Create Routes**: Add to appropriate module's `routes/` directory
+4. **Register Routes**: Update module's `index.ts` to register new routes
+5. **Add to Module Registry**: If creating new module, add to `moduleRegistry.ts`
+
+### Example: Adding a New Feature to Existing Module
+
+```typescript
+// 1. Create model: modules/operations/models/NewFeature.ts
+export default mongoose.model('NewFeature', NewFeatureSchema)
+
+// 2. Create routes: modules/operations/routes/newFeature.ts
+const router = express.Router()
+router.use(authenticate)
+router.get('/', handler)
+export default router
+
+// 3. Register in module: modules/operations/index.ts
+import newFeatureRouter from './routes/newFeature.js'
+export function registerOperationsModule(app: Application): void {
+  // ... existing routes
+  app.use('/api/new-feature', newFeatureRouter)
+}
+```
+
+### Example: Creating a New Module
+
+```typescript
+// 1. Create module structure: modules/my-module/
+//    - models/
+//    - routes/
+//    - index.ts
+
+// 2. Create registration: modules/my-module/index.ts
+import type { Application } from 'express'
+import myModuleRouter from './routes/myModule.js'
+
+export function registerMyModule(app: Application): void {
+  app.use('/api/my-module', myModuleRouter)
+}
+
+// 3. Add to registry: moduleRegistry.ts
+import { registerMyModule } from './modules/my-module/index.js'
+
+const modules: BackendModule[] = [
+  { id: 'core', register: registerCoreModule },
+  { id: 'my-module', register: registerMyModule },
+  // ...
+]
+```
+
+## Code Quality Standards
+
+### ✅ DO
+- Use TypeScript for all code
+- Define interfaces for all data structures
+- Include `companyId` in all business data models
+- Filter all queries by `companyId`
+- Use compound indexes with `companyId` first
+- Use authentication middleware for protected routes
+- Handle errors properly with try-catch
+- Use appropriate HTTP status codes
+- Validate all input data
+- Use logger for all logging
+- Keep modules self-contained
+- Import from module paths (not old paths)
+- Use relative paths within same module
+- Export registration function from module index
+
+### ❌ DON'T
+- Access models from old paths (`../models/`) - use module paths
+- Skip `companyId` in models or queries
+- Create indexes without `companyId` first (for business data)
+- Skip authentication on protected routes
+- Use `any` type (use `unknown` with type guards)
+- Mix business logic in route handlers (extract to utils/services)
+- Create circular dependencies between modules
+- Import module internals directly (use module index when possible)
+- Hardcode file paths (use environment variables)
+- Skip error handling
+- Skip input validation
+
+## MongoDB Best Practices
+
+### Schema Patterns
+
+**Required Fields**:
+- `companyId: string` (required, trimmed) - for all business data
+- `timestamps: true` - for createdAt/updatedAt
+
+**Index Patterns**:
+```typescript
+// ✅ CORRECT: Compound index with companyId first
+Schema.index({ companyId: 1, date: -1 })
+Schema.index({ companyId: 1, year: 1, month: 1 })
+
+// ❌ WRONG: Index without companyId (for business data)
+Schema.index({ date: -1 })  // Missing companyId!
+```
+
+**String Fields**:
+- Always use `trim: true` for string fields
+- Use `lowercase: true` for emails
+- Use `uppercase: true` for IDs
+
+**Numeric Fields**:
+- Always specify `min` and `max` validation
+- Use appropriate precision
+
+### Query Patterns
+
+**Always Filter by CompanyId**:
+```typescript
+// ✅ CORRECT
+const expenses = await Expense.find({ companyId: req.user?.companyId })
+
+// ❌ WRONG
+const expenses = await Expense.find({})  // Missing companyId!
+```
+
+**Use Indexes**:
+```typescript
+// ✅ CORRECT: Uses compound index
+const expenses = await Expense.find({ companyId, date: { $gte: startDate } })
+  .sort({ date: -1 })  // Uses index
+
+// ❌ WRONG: No index, slow query
+const expenses = await Expense.find({ description: 'test' })
+  .sort({ description: 1 })  // No index on description
+```
+
+This structure makes the backend API maintainable, scalable, and easy to extend. The modular architecture allows features to be developed independently and enables easy feature flagging and module toggling.

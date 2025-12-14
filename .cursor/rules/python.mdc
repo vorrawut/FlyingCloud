@@ -1,0 +1,374 @@
+---
+alwaysApply: true
+---
+
+# Python Scripts Structure
+
+## Directory Structure
+
+```
+2025/
+├── extraction-service/            # FastAPI PDF extraction service (modular architecture)
+│   ├── main.py                     # FastAPI application
+│   ├── extraction/
+│   │   ├── extractor.py            # PDF extraction logic (AI/OCR)
+│   │   ├── mongodb_client.py       # MongoDB operations
+│   │   └── utils.py
+│   └── requirements.txt
+│
+├── backend/                        # Express.js main API
+│   ├── src/
+│   │   ├── models/                 # Mongoose models
+│   │   ├── routes/                 # API routes
+│   │   └── scripts/
+│   │       └── migrate.ts          # Data migration script
+│   └── package.json
+│
+├── expense-app/                    # Next.js frontend
+│   └── ...
+│
+├── data/
+│   └── 2025/                       # Year-based data organization
+│       ├── Agoda/                  # Hotel receipts
+│       ├── Flight/                 # Flight invoices
+│       ├── Restaurant/             # Restaurant receipts
+│       └── Tax/                    # Tax documents
+│
+├── assets/                         # Static assets
+│   ├── company/                   # Company branding
+│   ├── legacy/                    # Legacy data (migrated to MongoDB)
+│   └── generated/                 # Generated files
+│
+├── deployment/                    # Deployment files
+│   ├── k8s/                      # Kubernetes manifests
+│   ├── manifests/                 # ArgoCD manifests
+│   └── scripts/                  # Deployment scripts
+│
+└── docs/                          # Project documentation
+```
+
+## Extraction Service Overview
+
+### `extraction-service/` (FastAPI - Modular Architecture)
+**Main PDF extraction service** - Extracts amounts, dates, and descriptions from PDF files and saves to MongoDB.
+
+**Architecture:**
+- **FastAPI** application (Port 8000)
+- **Modular Architecture** - Plug-in module system (core, extraction, ai, conversion)
+- **Direct MongoDB integration** - Saves extracted data directly to database
+- **AI-powered extraction** - Uses Ollama/Llama 4 for intelligent extraction
+- **OCR support** - Tesseract for image-based PDFs and Thai text
+- **Async processing** - Non-blocking I/O for better performance
+- **Service Injection** - Proper dependency injection pattern
+
+**Module Structure:**
+```
+extraction-service/
+├── main.py                # Entry point (28 lines)
+├── module_registry.py     # Module registration
+├── modules/
+│   ├── core/             # Core utilities, middleware, health
+│   ├── extraction/       # PDF/image extraction routes & services
+│   ├── ai/               # AI-powered analysis routes
+│   └── conversion/        # Image conversion routes
+└── extraction/            # Legacy (kept for compatibility)
+```
+
+**Usage:**
+```bash
+# Via Docker
+docker-compose up extraction-service
+
+# Or manually
+cd extraction-service
+pip install -r requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+**API Endpoints:**
+- `GET /health` - Health check (core module)
+- `POST /extract` - Extract single PDF (extraction module)
+- `POST /extract/batch` - Extract all PDFs (extraction module)
+- `POST /extract/upload` - Upload and extract (extraction module)
+- `GET /extract/status/{receipt_file}` - Get extraction status (extraction module)
+- `POST /ai/categorize` - Categorize expense (ai module)
+- `POST /ai/detect-anomaly` - Detect anomalies (ai module)
+- `POST /ai/generate-narrative` - Generate narrative (ai module)
+- `POST /convert/image` - Convert image to WebP (conversion module)
+
+**Key Functions** (`extraction/extractor.py`):
+- `extract_text_from_pdf()` - Smart PDF text extraction with OCR fallback
+- `extract_amount_with_ai()` - Uses Llama 4 (via Ollama) for intelligent amount extraction
+- `extract_amount()` - Finds ONE final total amount using AI or rule-based system
+- `extract_date()` - Extracts dates in multiple formats
+- `extract_description()` - Extracts business/company names and descriptions
+- `find_pdf()` - Locates PDF files in year-based structure
+
+**MongoDB Integration** (`extraction/mongodb_client.py`):
+- `save_expense()` - Save/update expense in MongoDB
+- `get_expense()` - Retrieve expense by receipt file
+- Direct connection to MongoDB (no CSV intermediate)
+- **IMPORTANT**: When saving expenses, MUST include `companyId` field
+- Follow MongoDB model patterns (see `MONGODB_MODEL_PATTERNS.md`)
+
+**AI Integration:**
+- Automatically uses Llama 4 (`llama4:latest`) for restaurant receipts if Ollama is available
+- Falls back to rule-based extraction if AI is unavailable or fails
+- AI understands context and can distinguish totals from reference numbers
+- Preserves Thai language in descriptions
+
+**File Paths:**
+- PDFs: `data/{year}/{category}/{filename}`
+- Database: MongoDB `expenses` collection
+
+### Legacy Scripts (`scripts/`)
+**Note**: These scripts are legacy and kept for reference. New extraction should use the `extraction-service`.
+
+- `extract_pdf_amounts.py` - Legacy extraction (now in extraction-service)
+- `extract_single.py` - Debugging utility
+- `extract_peach.py` - Specific extraction utility
+- `budget_summary.py` - Budget analysis
+- `expense_reimbursement.py` - Original processing script
+
+**Migration**: All extraction functionality has been moved to `extraction-service/` which:
+- Saves directly to MongoDB (no CSV)
+- Provides REST API endpoints
+- Supports batch processing
+- Integrates with frontend via backend API
+
+## Project Structure & Paths
+
+### Year-Based Organization
+All scripts support year-based organization for scalability:
+- Default year: `2025`
+- Data location: `data/{year}/`
+- Future years (2026, 2027, etc.) can be added easily
+
+### File Path Resolution
+Scripts automatically detect their location and resolve paths:
+
+```python
+base_path = Path(__file__).parent  # scripts/
+project_root = base_path.parent    # 2025/
+
+# CSV file
+csv_path = project_root / 'assets' / 'generated' / 'expense_reimbursement.csv'
+
+# PDF files
+data_dir = project_root / 'data' / year  # data/2025/
+```
+
+### PDF File Locations
+The `find_pdf()` function searches in multiple locations:
+
+```python
+# Agoda hotels (nested year folder)
+data_dir / 'Agoda' / year / receipt_file  # data/2025/Agoda/2025/file.pdf
+
+# Flights
+data_dir / 'Flight' / receipt_file        # data/2025/Flight/file.pdf
+
+# Restaurants (may have subdirectories)
+data_dir / 'Restaurant' / receipt_file
+data_dir / 'Restaurant' / '9' / receipt_file
+
+# Tax documents (month-based subdirectories)
+data_dir / 'Tax' / '1-3' / receipt_file
+data_dir / 'Tax' / '4' / receipt_file
+# ... etc for months 1-12
+```
+
+## Date Extraction Patterns
+
+The `extract_date()` function handles multiple date formats:
+- `YYYY-MM-DD`, `YYYY/MM/DD`
+- `DD-MM-YYYY`, `DD/MM/YYYY`
+- `M/D/YYYY`, `MM/DD/YYYY`
+- `Month DD, YYYY` (e.g., "September 19, 2025")
+- `DD Month YYYY` (e.g., "19 Sep 2025")
+- `Booked on Fri , 19 Sep 2025` (with day names)
+- `YYYYMMDD` (8-digit format)
+
+**Priority:**
+1. Dates near keywords: "Date", "Departure", "Flight", "Booking", "Issue", "Issued"
+2. Dates in 2024-2025 range
+3. Most common date found (if multiple matches)
+
+## Amount Extraction Priority
+
+The `extract_amount()` function uses a priority system to find the **single final total**:
+
+1. **Priority 10**: Keywords "Grand Total", "Total Amount", "Amount Due", "Payment", "Charge", "Fare"
+2. **Priority 8**: "Total" keyword near end of document
+3. **Priority 5**: Currency symbols (THB, ฿, JPY, ¥) in short lines
+4. **Priority 2**: Standalone numbers near end (fallback)
+5. **Fallback**: Largest reasonable amount within range:
+   - THB: 3,000-50,000 (prefers 5,000-30,000)
+   - JPY: 15,000-200,000
+
+**Validation:**
+- Filters out dates, references, very long lines
+- Only accepts amounts in reasonable ranges
+- Prefers amounts near end of document
+
+## Currency Conversion
+
+- **JPY Detection**: Amounts > 10,000 JPY are detected
+- **Conversion Rate**: 1 JPY ≈ 0.22 THB
+- **Storage**: All final amounts stored in THB
+- **CSV Format**: Currency column shows original currency, Amount column shows THB
+
+## Data Storage
+
+### MongoDB Collections
+
+**Expenses Collection:**
+- `date` - Expense date (YYYY-MM-DD string)
+- `category` - Expense category (Hotel, Flight, Restaurant, etc.)
+- `description` - Expense description (extracted from PDF)
+- `amount` - Amount in THB (number)
+- `currency` - Original currency (THB, JPY)
+- `receiptFile` - PDF filename
+- `notes` - Additional notes
+- `createdAt` - Creation timestamp
+- `updatedAt` - Update timestamp
+
+**Legacy CSV** (`assets/generated/expense_reimbursement.csv`):
+- Used only for initial migration
+- Migration script: `backend/src/scripts/migrate.ts`
+- After migration, all data is in MongoDB
+
+## Running Extraction Service
+
+### Using Docker (Recommended)
+```bash
+# Start all services including extraction service
+make docker-up
+
+# Or start only extraction service
+docker-compose up extraction-service
+```
+
+### Manual Start
+```bash
+cd extraction-service
+pip install -r requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### Using API
+```bash
+# Extract all PDFs (via backend API)
+curl -X POST http://localhost:3001/api/extraction/extract/batch
+
+# Extract single PDF
+curl -X POST http://localhost:3001/api/extraction/extract \
+  -F "file=@data/2025/Flight/invoice.pdf"
+
+# Health check
+curl http://localhost:8000/health
+```
+
+### Legacy Scripts (for reference only)
+```bash
+# Legacy extraction (saves to CSV)
+python3 scripts/extract_pdf_amounts.py
+```
+
+## Dependencies (extraction-service)
+
+**Core:**
+- `fastapi` - Web framework
+- `uvicorn` - ASGI server
+- `pymongo>=4.9,<5.0` - MongoDB driver
+- `pydantic>=2.7.0,<3.0.0` - Data validation
+
+**PDF Processing:**
+- `pdfplumber` - PDF text extraction
+- `pdf2image` - PDF to image conversion
+- `pytesseract` - OCR engine
+- `Pillow` - Image processing
+
+**AI (Optional):**
+- `ollama` - AI client for Llama 4 (requires Ollama installed locally)
+
+**Other:**
+- `python-dotenv` - Environment variables
+- `python-multipart` - File uploads
+
+## Best Practices
+
+### 1. Path Handling
+- ✅ Always use `Path(__file__).parent` to get script location
+- ✅ Use `project_root = base_path.parent` to get project root
+- ✅ Use pathlib Path objects, not string concatenation
+- ✅ Check file existence before accessing
+
+### 2. CSV Handling
+- ✅ Use `csv.QUOTE_MINIMAL` for proper quoting
+- ✅ Handle quoted fields with commas
+- ✅ Clean up extra quotes when writing
+- ✅ Use `relax_column_count: true` when reading (for inconsistent rows)
+
+### 3. PDF Extraction
+- ✅ Try table extraction first (pdfplumber tables)
+- ✅ Fall back to text extraction if tables fail
+- ✅ Prioritize lines near end of document
+- ✅ Filter out irrelevant lines (dates, references)
+
+### 4. Error Handling
+- ✅ Handle missing PDF files gracefully
+- ✅ Validate extracted amounts (reasonable ranges)
+- ✅ Continue processing if one PDF fails
+- ✅ Print clear error messages
+
+### 5. Year Support
+- ✅ Default to current year (2025)
+- ✅ Support year parameter for future years
+- ✅ Use year in folder paths: `data/{year}/`
+- ✅ Update CSV paths to use `assets/generated/`
+
+### 6. Code Organization
+- ✅ Keep functions focused (single responsibility)
+- ✅ Extract reusable logic (find_pdf, extract_amount, etc.)
+- ✅ Use descriptive function names
+- ✅ Add docstrings for key functions
+
+## Future Year Support
+
+To add support for a new year (e.g., 2026):
+
+1. **Create data folder**: `data/2026/`
+2. **Organize by category**: `data/2026/Agoda/`, `data/2026/Flight/`, etc.
+3. **Update script calls**: Pass year parameter or modify default
+4. **CSV remains shared**: All years use same CSV file (filter by date)
+
+## Extraction Service Workflow
+
+1. **Receive Request**: API endpoint receives PDF file or batch request
+2. **Find PDFs**: Locate PDF files in `data/{year}/` directory structure
+3. **Extract Text**: Use pdfplumber (with OCR fallback for images)
+4. **AI Processing**: Use Ollama/Llama 4 for intelligent extraction (if available)
+5. **Extract Data**: Extract amount, date, description using AI or rule-based logic
+6. **Save to MongoDB**: Direct save/update to `expenses` collection
+7. **Return Response**: Return extraction results to caller
+
+**Integration:**
+- Frontend calls `/api/extraction/extract/batch` (via backend API)
+- Backend proxies to extraction service
+- Extraction service saves directly to MongoDB
+- Frontend refreshes to show updated data
+
+**Module Registration:**
+- Services (extractor, db_client, image_converter) initialized in `main.py`
+- Injected into modules via `module_registry.py`
+- Modules can be disabled via `DISABLED_MODULES` environment variable
+
+This architecture provides:
+- ✅ Scalable microservices
+- ✅ Modular architecture (matches backend/frontend patterns)
+- ✅ Direct database integration (no CSV intermediate)
+- ✅ RESTful API for extraction
+- ✅ Async processing support
+- ✅ Multi-year tracking ready
+- ✅ Service injection for testability

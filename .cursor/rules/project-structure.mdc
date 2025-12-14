@@ -1,0 +1,227 @@
+---
+alwaysApply: true
+---
+
+# Project Structure & Directory Organization
+
+This document defines the complete project structure and directory organization for the Financial Hub application.
+
+## Root Structure
+
+```
+2025/
+├── backend/              # Express.js API (modular architecture)
+├── frontend/             # Next.js app (modular architecture)
+├── extraction-service/   # FastAPI service (modular architecture)
+│
+├── deployment/           # All deployment-related files
+│   ├── k8s/             # Kubernetes manifests
+│   │   └── base/        # Base Kubernetes configurations
+│   ├── manifests/       # ArgoCD GitOps manifests
+│   └── scripts/         # Deployment scripts (organized by category)
+│       ├── setup/       # Setup scripts (GCP, secrets, prerequisites)
+│       ├── deploy/      # Deployment scripts (build, push, sync)
+│       └── maintenance/ # Maintenance scripts (cleanup)
+│
+├── docs/                 # Project documentation
+│   ├── architecture/     # Architecture documentation
+│   ├── deployment/       # Deployment guides
+│   └── development/      # Development guides
+│
+├── data/                 # Source PDF receipts and documents
+│   └── 2025/             # Year-based organization
+│       ├── Agoda/        # Hotel receipts
+│       ├── Flight/       # Flight invoices
+│       ├── Restaurant/   # Restaurant receipts
+│       └── Tax/          # Tax documents (by month)
+│
+├── assets/               # Static assets
+│   ├── company/         # Company branding assets (logo, signature)
+│   ├── legacy/          # Legacy data files (migrated to MongoDB, reference only)
+│   └── generated/       # Generated files (CSV, reports)
+│
+├── uploads/              # Runtime user uploads (gitignored)
+│   └── receipts/         # Uploaded receipts (organized by category/year)
+│
+├── ongoing/              # Work in progress (KEEP)
+│   ├── requirement_V3.md # Version 3 execution log
+│   └── todo_list.md     # TODO list
+│
+├── uploads/              # Runtime uploads (KEEP - gitignored)
+│   └── receipts/         # Uploaded receipts
+│
+└── [config files]        # Root-level config files
+    ├── .gitignore       # Git ignore rules
+    ├── docker-compose.yml # Docker configuration
+    ├── Makefile         # Make commands
+    ├── README.md        # Main README
+    ├── requirement.md   # Business requirements
+    └── revampUI.md      # UI/UX design guidelines
+```
+
+## Directory Details
+
+### `/deployment/` - Deployment Files
+
+All deployment-related files are organized here:
+
+- **`k8s/`** - Kubernetes manifests (base configurations)
+- **`manifests/`** - ArgoCD GitOps manifests
+- **`scripts/`** - Deployment scripts organized by category:
+  - **`setup/`** - Initial setup scripts (GCP, secrets, prerequisites)
+  - **`deploy/`** - Deployment scripts (build, push, sync)
+  - **`maintenance/`** - Maintenance scripts (cleanup)
+
+See `deployment/README.md` for detailed usage.
+
+### `/docs/` - Documentation
+
+Project documentation organized by topic:
+
+- **`architecture/`** - Architecture documentation
+- **`deployment/`** - Deployment guides
+- **`development/`** - Development guides and scenarios
+
+See `docs/README.md` for documentation locations.
+
+### `/data/` - Source Data
+
+PDF receipts and documents organized by year and category:
+
+- Year-based organization: `data/2025/`, `data/2026/`, etc.
+- Category-based subdirectories: `Agoda/`, `Flight/`, `Restaurant/`, `Tax/`
+- Tax documents organized by month ranges: `1-3/`, `4/`, `5/`, etc.
+
+See `data/README.md` for details.
+
+### `/assets/` - Static Assets
+
+Static assets for the application:
+
+- **`company/`** - Company branding assets (logo, signature)
+- **`legacy/`** - Legacy JSON files (migrated to MongoDB, for reference only)
+- **`generated/`** - Generated files (CSV, reports)
+
+**Important**: Files in `assets/legacy/` are for reference only. All data has been migrated to MongoDB and these files should not be used in the application.
+
+See `assets/README.md` for details.
+
+### `/uploads/` - Runtime Uploads
+
+User-uploaded files (gitignored):
+
+- **`receipts/`** - Uploaded receipts organized by category/year
+- Files are stored in GCP Cloud Storage (primary) or local filesystem (fallback)
+
+See `uploads/README.md` for details.
+
+## Service-Specific Structure
+
+### Backend (`backend/`)
+
+```
+backend/
+├── src/
+│   ├── modules/          # Modular architecture
+│   │   ├── core/        # Core module (always enabled)
+│   │   ├── mission-control/
+│   │   ├── spending-trips/
+│   │   ├── operations/
+│   │   └── insights/
+│   ├── moduleRegistry.ts
+│   └── server.ts
+└── package.json
+```
+
+### Frontend (`frontend/`)
+
+```
+frontend/
+├── app/                 # Next.js App Router (thin re-exports)
+├── modules/             # Modular architecture
+│   ├── core/           # Core module (always enabled)
+│   ├── mission-control/
+│   ├── spending-trips/
+│   ├── operations/
+│   └── insights/
+└── package.json
+```
+
+### Extraction Service (`extraction-service/`)
+
+```
+extraction-service/
+├── main.py             # FastAPI entry point
+├── module_registry.py  # Module registry
+├── modules/            # Modular architecture
+│   ├── core/          # Core module (always enabled)
+│   ├── extraction/
+│   ├── ai/
+│   └── conversion/
+└── requirements.txt
+```
+
+## Important Notes
+
+### Secrets & Credentials
+
+**DO NOT COMMIT** the following files (they are gitignored):
+- `client_secret_*.json` - Google OAuth credentials
+- `gcp-key.json` - GCP service account keys
+- `uploads/` - Runtime user uploads
+
+Use environment variables or GCP Secret Manager in production.
+
+### Legacy Files
+
+Files in `assets/legacy/` are kept for reference only. All data has been migrated to MongoDB:
+- `all_income_histories.json` → `incomes` collection
+- `tax_payments.json` → `tax_payments` collection
+- `employees.json` → `employees` collection
+- `company_info.json` → `company_info` collection
+
+### Path References
+
+When referencing paths in code or documentation:
+- ✅ Use `deployment/k8s/base` (not `k8s/base`)
+- ✅ Use `deployment/scripts/setup/` (not `scripts/`)
+- ✅ Use `deployment/manifests/` (not `manifests/`)
+- ✅ Use `docs/development/` (not `docs/` for development docs)
+- ✅ Use `assets/legacy/` (not `assets/` for legacy files)
+
+## Migration Notes
+
+If you have references to old paths:
+
+| Old Path | New Path |
+|----------|----------|
+| `k8s/base` | `deployment/k8s/base` |
+| `manifests/argo-app.yaml` | `deployment/manifests/argo-app.yaml` |
+| `scripts/setup-gcp.sh` | `deployment/scripts/setup/setup-gcp.sh` |
+| `scripts/build-and-push-images.sh` | `deployment/scripts/deploy/build-and-push-images.sh` |
+| `scripts/cleanup-old-images.sh` | `deployment/scripts/maintenance/cleanup-old-images.sh` |
+| `docs/seed-data-scenarios.md` | `docs/development/seed-data-scenarios.md` |
+| `assets/all_income_histories.json` | `assets/legacy/all_income_histories.json` |
+| `assets/tax_payments.json` | `assets/legacy/tax_payments.json` |
+| `assets/employees.json` | `assets/legacy/employees.json` |
+| `assets/company_info.json` | `assets/legacy/company_info.json` |
+
+## Important Notes
+
+### Directory Status
+- **`k8s/`** in root - ❌ **REMOVED** (duplicate of `deployment/k8s/`)
+- **`manifests/`** in root - ❌ **REMOVED** (duplicate of `deployment/manifests/`)
+- **`scripts/`** in root - ⚠️ Should be moved to `deployment/scripts/` (organized by category)
+- **`backend/k8s/`** - Backend-specific k8s configs (verify if needed)
+- **`ongoing/`** - ✅ **KEEP** (work in progress - requirement_V3.md, todo_list.md)
+- **`uploads/`** - ✅ **KEEP** (runtime uploads - gitignored)
+
+### Secrets & Credentials
+- **DO NOT COMMIT**: `client_secret_*.json`, `gcp-key.json`
+- These are gitignored but may still exist in root
+- Use GCP Secret Manager in production
+
+### Legacy Files
+- Files in `assets/legacy/` are for **reference only**
+- All data migrated to MongoDB
+- **Do not use** in application

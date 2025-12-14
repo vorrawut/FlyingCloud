@@ -1,0 +1,717 @@
+---
+alwaysApply: true
+---
+
+# Kotlin Backend Best Practices (Ktor + MongoDB)
+
+This document defines the best practices and patterns for the Kotlin backend using Ktor framework and MongoDB.
+
+## Project Overview
+
+This is a Kotlin backend API using:
+- **Ktor** - Kotlin web framework (Port 3002)
+- **MongoDB** - Database with MongoDB Kotlin driver
+- **Kotlinx Serialization** - JSON serialization
+- **Coroutines** - Async/await support
+- **Modular Architecture** - Plug-in module system
+
+## Project Structure
+
+```
+backend/
+├── src/main/kotlin/com/flyingcloud/
+│   ├── Application.kt              # Application entry point
+│   ├── config/
+│   │   └── database/              # Database configuration
+│   ├── modules/                    # Module-based architecture
+│   │   ├── core/                  # Core module (always enabled)
+│   │   └── <feature-module>/      # Feature modules
+│   │       ├── models/            # Data models
+│   │       ├── routes/            # Route handlers
+│   │       └── <ModuleName>.kt   # Module registration
+│   ├── scripts/                    # Utility scripts
+│   └── utils/                      # Shared utilities
+├── build.gradle.kts                # Gradle build configuration
+└── src/main/resources/
+    ├── application.conf            # Application configuration
+    └── logback.xml                 # Logging configuration
+```
+
+## Module Architecture
+
+### Module Structure
+
+Each module follows this structure:
+
+```
+modules/<module-name>/
+├── models/              # Data models (Kotlin data classes)
+├── routes/              # Route handlers (Ktor routes)
+├── services/            # Business logic (optional)
+└── <ModuleName>.kt      # Module registration function
+```
+
+### Module Registration
+
+**Module Registration Pattern**:
+```kotlin
+// modules/shipping/ShippingModule.kt
+package com.flyingcloud.modules.shipping
+
+import com.flyingcloud.modules.shipping.routes.shippingRoutes
+import io.ktor.server.application.Application
+import io.ktor.server.routing.routing
+import org.slf4j.LoggerFactory
+
+fun registerShippingModule(application: Application) {
+    val logger = LoggerFactory.getLogger("ShippingModule")
+    
+    application.routing {
+        shippingRoutes()
+    }
+    
+    logger.info("✅ Shipping module registered")
+}
+```
+
+**Application Registration**:
+```kotlin
+// Application.kt
+fun Application.module() {
+    // Register modules
+    registerCoreModule(this)
+    registerShippingModule(this)
+}
+```
+
+## Code Organization
+
+### Package Structure
+
+**✅ CORRECT**: Use package structure matching directory structure:
+```kotlin
+package com.flyingcloud.modules.shipping.routes
+package com.flyingcloud.modules.shipping.models
+package com.flyingcloud.config.database
+```
+
+**❌ WRONG**: Flat package structure:
+```kotlin
+package com.flyingcloud
+```
+
+### Import Organization
+
+**✅ CORRECT**: Group imports logically:
+```kotlin
+// Kotlin standard library
+import kotlinx.serialization.Serializable
+
+// Ktor
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+
+// MongoDB
+import com.mongodb.client.model.Filters.*
+import org.bson.Document
+
+// Project imports
+import com.flyingcloud.config.database.getDatabase
+import com.flyingcloud.modules.shipping.models.*
+
+// Logging
+import org.slf4j.LoggerFactory
+```
+
+## Data Models
+
+### Data Class Patterns
+
+**✅ CORRECT**: Use data classes with `@Serializable`:
+```kotlin
+@Serializable
+data class ShippingRate(
+    @BsonId
+    val id: String = ObjectId().toString(),
+    val origin: String,
+    val destination: String,
+    val carrier: String,
+    val serviceType: String,
+    val weightRange: WeightRange,
+    val priceTHB: Double,
+    val estimatedDays: Int,
+    val lastUpdated: Long = System.currentTimeMillis(),
+    val companyId: String? = null
+)
+```
+
+**Best Practices**:
+- ✅ Use `@Serializable` for JSON serialization
+- ✅ Use `@BsonId` for MongoDB `_id` field
+- ✅ Use `val` for immutable properties
+- ✅ Provide default values where appropriate
+- ✅ Use nullable types (`String?`) for optional fields
+- ✅ Use nested data classes for complex structures
+- ✅ Include `companyId` for multi-tenant support
+
+### Response Models
+
+**✅ CORRECT**: Create separate response models:
+```kotlin
+@Serializable
+data class ShippingRateResponse(
+    val carrier: String,
+    val serviceType: String,
+    val priceTHB: Double,
+    val estimatedDays: Int,
+    val weightRange: WeightRange
+)
+
+@Serializable
+data class ShippingRatesSearchResponse(
+    val rates: List<ShippingRateResponse>,
+    val searchParams: SearchParams
+)
+```
+
+**Best Practices**:
+- ✅ Separate internal models from API response models
+- ✅ Exclude internal fields (e.g., `_id`, `lastUpdated`) from responses
+- ✅ Use descriptive response wrapper types
+
+## Route Handlers
+
+### Route Definition Pattern
+
+**✅ CORRECT**: Use extension functions on `Route`:
+```kotlin
+fun Route.shippingRoutes() {
+    route("/api/shipping") {
+        get("/rates") {
+            // Handler logic
+        }
+    }
+}
+```
+
+### Error Handling
+
+**✅ CORRECT**: Handle errors with try-catch and proper HTTP status codes:
+```kotlin
+get("/rates") {
+    try {
+        val origin = call.request.queryParameters["origin"]
+            ?: return@get call.respond(
+                HttpStatusCode.BadRequest,
+                mapOf("error" to "Missing required parameter: origin")
+            )
+        
+        // Business logic
+        val rates = fetchRates(origin, destination, weight)
+        call.respond(rates)
+    } catch (e: Exception) {
+        logger.error("Failed to fetch shipping rates", e)
+        call.respond(
+            HttpStatusCode.InternalServerError,
+            mapOf("error" to (e.message ?: "Internal server error"))
+        )
+    }
+}
+```
+
+**Best Practices**:
+- ✅ Validate input parameters early
+- ✅ Return appropriate HTTP status codes
+- ✅ Use `return@get`, `return@post` for early returns
+- ✅ Log errors with context
+- ✅ Never expose internal error details to clients
+- ✅ Use descriptive error messages
+
+### Input Validation
+
+**✅ CORRECT**: Validate and parse input:
+```kotlin
+val weightStr = call.request.queryParameters["weight"]
+    ?: return@get call.respond(
+        HttpStatusCode.BadRequest,
+        mapOf("error" to "Missing required parameter: weight")
+    )
+
+val weight = weightStr.toDoubleOrNull()
+if (weight == null || weight <= 0) {
+    return@get call.respond(
+        HttpStatusCode.BadRequest,
+        mapOf("error" to "Weight must be a positive number")
+    )
+}
+```
+
+**Best Practices**:
+- ✅ Validate all input parameters
+- ✅ Use safe conversion functions (`toDoubleOrNull()`, `toIntOrNull()`)
+- ✅ Check for null and invalid ranges
+- ✅ Return early with appropriate error responses
+
+## MongoDB Operations
+
+### Database Access Pattern
+
+**✅ CORRECT**: Use database helper functions:
+```kotlin
+val db = getDatabase()
+val collection = db.getCollection<Document>("shipping_rates")
+```
+
+**Best Practices**:
+- ✅ Always use `getDatabase()` helper (never access database directly)
+- ✅ Use typed collections when possible
+- ✅ Handle connection errors gracefully
+
+### Query Patterns
+
+**✅ CORRECT**: Use MongoDB filters with type safety:
+```kotlin
+import com.mongodb.client.model.Filters.*
+
+val query = and(
+    eq("origin", origin.trim()),
+    eq("destination", destination.trim()),
+    lte("weightRange.min", weight),
+    gte("weightRange.max", weight)
+)
+
+val rates = collection.find(query)
+    .sort(Document("priceTHB", 1))
+    .toList()
+```
+
+**Best Practices**:
+- ✅ Use `Filters.*` for type-safe queries
+- ✅ Use `and()`, `or()` for compound queries
+- ✅ Always trim string inputs
+- ✅ Use appropriate sort orders
+- ✅ Convert to list only when needed (lazy evaluation)
+
+### Document Parsing
+
+**✅ CORRECT**: Parse documents safely with null handling:
+```kotlin
+val rates = collection.find(query)
+    .toList()
+    .mapNotNull { doc ->
+        try {
+            val weightRangeDoc = doc.get("weightRange", Document::class.java)
+            ShippingRateResponse(
+                carrier = doc.getString("carrier") ?: "",
+                serviceType = doc.getString("serviceType") ?: "",
+                priceTHB = doc.getDouble("priceTHB") ?: 0.0,
+                estimatedDays = doc.getInteger("estimatedDays") ?: 0,
+                weightRange = WeightRange(
+                    min = weightRangeDoc?.getDouble("min") ?: 0.0,
+                    max = weightRangeDoc?.getDouble("max") ?: 0.0
+                )
+            )
+        } catch (e: Exception) {
+            logger.warn("Failed to parse document", e)
+            null
+        }
+    }
+```
+
+**Best Practices**:
+- ✅ Use `mapNotNull` to filter out failed parses
+- ✅ Use Elvis operator (`?:`) for default values
+- ✅ Handle nested documents safely
+- ✅ Log parsing failures for debugging
+- ✅ Use try-catch for document parsing
+
+## Error Handling
+
+### Global Error Handling
+
+**✅ CORRECT**: Use StatusPages plugin:
+```kotlin
+install(StatusPages) {
+    exception<Throwable> { call, cause ->
+        logger.error("Unhandled error", cause)
+        call.respond(
+            HttpStatusCode.InternalServerError,
+            mapOf("error" to (cause.message ?: "Internal server error"))
+        )
+    }
+}
+```
+
+### Route-Level Error Handling
+
+**✅ CORRECT**: Use try-catch in route handlers:
+```kotlin
+get("/rates") {
+    try {
+        // Business logic
+    } catch (e: IllegalArgumentException) {
+        call.respond(
+            HttpStatusCode.BadRequest,
+            mapOf("error" to e.message ?: "Invalid input")
+        )
+    } catch (e: Exception) {
+        logger.error("Unexpected error", e)
+        call.respond(
+            HttpStatusCode.InternalServerError,
+            mapOf("error" to "Internal server error")
+        )
+    }
+}
+```
+
+**Best Practices**:
+- ✅ Catch specific exceptions when possible
+- ✅ Use global StatusPages for unhandled exceptions
+- ✅ Log all errors with context
+- ✅ Never expose stack traces to clients
+- ✅ Return appropriate HTTP status codes
+
+## Logging
+
+### Logger Pattern
+
+**✅ CORRECT**: Use SLF4J logger per module:
+```kotlin
+private val logger = LoggerFactory.getLogger("ShippingRoutes")
+```
+
+**Best Practices**:
+- ✅ Create logger at module/class level
+- ✅ Use descriptive logger names
+- ✅ Log errors with context
+- ✅ Use appropriate log levels:
+  - `logger.error()` - Errors that need attention
+  - `logger.warn()` - Warnings (e.g., parsing failures)
+  - `logger.info()` - Important events (module registration, startup)
+  - `logger.debug()` - Debug information (avoid in production)
+
+### Logging Examples
+
+```kotlin
+logger.info("✅ Shipping module registered")
+logger.error("Failed to fetch shipping rates", e)
+logger.warn("Failed to parse shipping rate document", e)
+```
+
+## Configuration
+
+### Environment Variables
+
+**✅ CORRECT**: Use environment variables with defaults:
+```kotlin
+val port = System.getenv("PORT")?.toIntOrNull() ?: 3002
+val mongoUri = System.getenv("MONGODB_URI")
+    ?: "mongodb://admin:admin123@localhost:27017/flying_cloud?authSource=admin"
+```
+
+**Best Practices**:
+- ✅ Always provide sensible defaults for development
+- ✅ Use `toIntOrNull()` for safe parsing
+- ✅ Validate environment variables at startup
+- ✅ Use helper functions for validation
+
+### Application Configuration
+
+**✅ CORRECT**: Use Ktor application configuration:
+```kotlin
+val port = environment.config.propertyOrNull("ktor.deployment.port")
+    ?.getString() ?: "3002"
+```
+
+## Ktor Plugins
+
+### Content Negotiation
+
+**✅ CORRECT**: Configure JSON serialization:
+```kotlin
+install(ContentNegotiation) {
+    json(Json {
+        prettyPrint = true
+        isLenient = true
+        ignoreUnknownKeys = true
+    })
+}
+```
+
+### CORS Configuration
+
+**✅ CORRECT**: Configure CORS properly:
+```kotlin
+install(CORS) {
+    allowMethod(HttpMethod.Options)
+    allowMethod(HttpMethod.Get)
+    allowMethod(HttpMethod.Post)
+    allowMethod(HttpMethod.Put)
+    allowMethod(HttpMethod.Delete)
+    allowHeader(HttpHeaders.ContentType)
+    allowHeader(HttpHeaders.Authorization)
+    allowCredentials = true
+    anyHost() // In production, specify allowed hosts
+}
+```
+
+**Best Practices**:
+- ✅ Only allow necessary HTTP methods
+- ✅ Only allow necessary headers
+- ✅ In production, replace `anyHost()` with specific hosts
+- ✅ Enable credentials only when needed
+
+### Call Logging
+
+**✅ CORRECT**: Install call logging:
+```kotlin
+install(CallLogging) {
+    level = org.slf4j.event.Level.INFO
+}
+```
+
+## Coroutines
+
+### Suspending Functions
+
+**✅ CORRECT**: Use suspending functions for async operations:
+```kotlin
+suspend fun fetchRates(origin: String, destination: String, weight: Double): List<ShippingRate> {
+    return withContext(Dispatchers.IO) {
+        // Database operation
+    }
+}
+```
+
+**Best Practices**:
+- ✅ Use `suspend` for async operations
+- ✅ Use `withContext(Dispatchers.IO)` for I/O operations
+- ✅ Avoid blocking operations in route handlers
+- ✅ Use coroutine scope for concurrent operations
+
+## Type Safety
+
+### Null Safety
+
+**✅ CORRECT**: Use Kotlin null safety:
+```kotlin
+val origin = call.request.queryParameters["origin"]
+    ?: return@get call.respond(
+        HttpStatusCode.BadRequest,
+        mapOf("error" to "Missing required parameter: origin")
+    )
+```
+
+**Best Practices**:
+- ✅ Use null-safe operators (`?.`, `?:`, `!!` only when safe)
+- ✅ Prefer early returns for null checks
+- ✅ Use `toDoubleOrNull()`, `toIntOrNull()` for parsing
+
+### Type Casting
+
+**✅ CORRECT**: Use safe casting:
+```kotlin
+val weightRangeDoc = doc.get("weightRange", Document::class.java)
+    ?: return null
+```
+
+**Best Practices**:
+- ✅ Avoid unsafe casts
+- ✅ Use safe casting with null checks
+- ✅ Provide fallback values with Elvis operator
+
+## Testing
+
+### Test Structure
+
+**✅ CORRECT**: Use Ktor test host:
+```kotlin
+import io.ktor.server.testing.*
+import kotlin.test.*
+
+class ShippingRoutesTest {
+    @Test
+    fun testGetRates() = testApplication {
+        application {
+            module()
+        }
+        
+        client.get("/api/shipping/rates?origin=Bangkok&destination=Tokyo&weight=1.0").apply {
+            assertEquals(HttpStatusCode.OK, status)
+        }
+    }
+}
+```
+
+**Best Practices**:
+- ✅ Use `testApplication` for integration tests
+- ✅ Test both success and error cases
+- ✅ Test input validation
+- ✅ Test edge cases (null, empty, invalid values)
+
+## Performance
+
+### Database Queries
+
+**✅ CORRECT**: Use indexes and efficient queries:
+```kotlin
+// Create indexes in database
+collection.createIndex(Document("origin", 1).append("destination", 1))
+
+// Use indexes in queries
+val query = and(
+    eq("origin", origin),
+    eq("destination", destination)
+)
+```
+
+**Best Practices**:
+- ✅ Create indexes for frequently queried fields
+- ✅ Use compound indexes for multi-field queries
+- ✅ Limit result sets with `.limit()`
+- ✅ Use projection to limit returned fields
+
+### Lazy Evaluation
+
+**✅ CORRECT**: Use lazy evaluation for large datasets:
+```kotlin
+val rates = collection.find(query)
+    .sort(Document("priceTHB", 1))
+    .limit(100)  // Limit results
+    .toList()    // Convert to list only when needed
+```
+
+## Security
+
+### Input Sanitization
+
+**✅ CORRECT**: Sanitize all user input:
+```kotlin
+val origin = call.request.queryParameters["origin"]?.trim()?.take(100)
+    ?: return@get call.respond(HttpStatusCode.BadRequest, ...)
+```
+
+**Best Practices**:
+- ✅ Trim all string inputs
+- ✅ Limit string length
+- ✅ Validate input formats
+- ✅ Use parameterized queries (MongoDB handles this)
+
+### Authentication & Authorization
+
+**✅ CORRECT**: Add authentication middleware:
+```kotlin
+// TODO: Add authentication middleware
+fun Route.authenticatedRoutes() {
+    authenticate("jwt") {
+        route("/api/protected") {
+            // Protected routes
+        }
+    }
+}
+```
+
+**Best Practices**:
+- ✅ Use authentication for protected routes
+- ✅ Validate JWT tokens
+- ✅ Check user permissions
+- ✅ Use role-based access control
+
+## Code Quality Standards
+
+### ✅ DO
+- Use data classes for models
+- Use `@Serializable` for JSON serialization
+- Use extension functions for routes
+- Handle errors with try-catch
+- Use null-safe operators
+- Log errors with context
+- Validate all input parameters
+- Use descriptive variable names
+- Keep functions focused (single responsibility)
+- Use coroutines for async operations
+- Create indexes for database queries
+- Use type-safe MongoDB filters
+
+### ❌ DON'T
+- Don't use `!!` operator unless absolutely safe
+- Don't expose internal error details
+- Don't skip input validation
+- Don't use blocking operations in route handlers
+- Don't create circular dependencies between modules
+- Don't hardcode configuration values
+- Don't skip error handling
+- Don't use `var` when `val` is sufficient
+- Don't create large route handlers (extract to functions)
+- Don't skip logging for important operations
+
+## Module Patterns
+
+### Module Registration
+
+**✅ CORRECT**: Register modules in Application.kt:
+```kotlin
+fun Application.module() {
+    // Core module always first
+    registerCoreModule(this)
+    
+    // Feature modules
+    registerShippingModule(this)
+    // ... other modules
+}
+```
+
+### Module Dependencies
+
+**Best Practices**:
+- ✅ Core module provides shared utilities (database, logging)
+- ✅ Feature modules are independent
+- ✅ Modules don't import from other modules' internals
+- ✅ Use dependency injection for shared services
+
+## Gradle Configuration
+
+### Dependencies
+
+**✅ CORRECT**: Use specific versions:
+```kotlin
+dependencies {
+    implementation("io.ktor:ktor-server-core:2.3.7")
+    implementation("org.mongodb:mongodb-driver-kotlin-coroutine:4.11.1")
+}
+```
+
+**Best Practices**:
+- ✅ Pin dependency versions
+- ✅ Use Kotlin coroutines for async operations
+- ✅ Include testing dependencies
+- ✅ Keep dependencies up to date
+
+### Kotlin Compiler Options
+
+**✅ CORRECT**: Configure compiler options:
+```kotlin
+tasks.withType<KotlinCompile> {
+    kotlinOptions {
+        jvmTarget = "17"
+        freeCompilerArgs = listOf("-Xopt-in=kotlin.RequiresOptIn")
+    }
+}
+```
+
+## Best Practices Summary
+
+1. **Module Organization**: Keep modules self-contained and independent
+2. **Type Safety**: Use Kotlin's type system and null safety
+3. **Error Handling**: Always handle errors with appropriate HTTP status codes
+4. **Input Validation**: Validate and sanitize all user input
+5. **Logging**: Log errors and important events with context
+6. **Database**: Use indexes, efficient queries, and safe document parsing
+7. **Coroutines**: Use suspending functions for async operations
+8. **Security**: Sanitize input, use authentication, validate permissions
+9. **Testing**: Write tests for all routes and edge cases
+10. **Performance**: Use indexes, limit results, use lazy evaluation
+
+This structure makes the Kotlin backend maintainable, scalable, and follows Kotlin and Ktor best practices.

@@ -1,0 +1,871 @@
+---
+alwaysApply: true
+---
+
+# Next.js Expense & Income Tracking Application
+
+This document defines the component organization and best practices for this Next.js expense and income tracking application.
+
+## Project Overview
+
+This is a Next.js frontend application for tracking corporate expenses, company income, and tax payments:
+- **Next.js 16** (App Router)
+- **TypeScript** for type safety
+- **Tailwind CSS** for styling with dark/light mode support
+- **Recharts** for data visualization
+- **Backend API**: Express.js + TypeScript (Port 3001) - All data operations
+- **Database**: MongoDB (Port 27017) - All data persistence
+- **Extraction Service**: FastAPI + Python (Port 8000) - PDF extraction with AI/OCR
+- **PDF Viewer** for viewing receipts and documents inline
+
+**Architecture**: Microservices with separate backend API and extraction service. Frontend communicates with backend API, which manages MongoDB. Extraction service handles PDF processing and saves directly to MongoDB.
+
+**Module Architecture**: The frontend uses a **plug-in module architecture** where each feature epic is a self-contained module that can be enabled/disabled independently.
+
+## Project Structure
+
+```
+2025/
+├── data/
+│   └── 2025/              # Year-based data organization
+│       ├── Agoda/         # Hotel receipts
+│       ├── Flight/        # Flight invoices
+│       ├── Restaurant/    # Restaurant receipts
+│       └── Tax/           # Tax documents
+│
+├── assets/
+│   ├── company/           # Company branding assets
+│   ├── legacy/            # Legacy data files (migrated to MongoDB)
+│   └── generated/         # Generated files (CSV, reports)
+│
+├── deployment/            # All deployment files
+│   ├── k8s/              # Kubernetes manifests
+│   ├── manifests/         # ArgoCD GitOps manifests
+│   └── scripts/          # Deployment scripts (organized by category)
+│
+├── docs/                  # Project documentation
+│   ├── architecture/     # Architecture docs
+│   ├── deployment/        # Deployment guides
+│   └── development/       # Development guides
+│
+└── frontend/             # Next.js application
+    ├── app/               # Next.js App Router (route re-exports)
+    │   ├── api/           # API routes (proxies to backend)
+    │   │   ├── expenses/  # Expense API routes
+    │   │   ├── income/    # Income API routes
+    │   │   ├── tax/       # Tax payment API routes
+    │   │   └── files/     # File serving API (PDFs, images)
+    │   ├── expenses/      # Re-export from spending-trips module
+    │   ├── income/        # Re-export from insights module
+    │   ├── tax/           # Re-export from insights module
+    │   ├── reports/       # Re-export from insights module
+    │   └── page.tsx       # Main dashboard (re-export from mission-control)
+    │
+    └── modules/            # Module-based architecture
+        ├── core/          # Core/shared module (always enabled)
+        │   ├── app/       # Core pages (login, profile, landing, logs)
+        │   ├── components/ # Shared UI components
+        │   │   ├── StatCard.tsx
+        │   │   ├── LoadingSpinner.tsx
+        │   │   ├── Pagination.tsx
+        │   │   ├── PDFViewer.tsx
+        │   │   ├── ThemeProvider.tsx
+        │   │   ├── ThemeToggle.tsx
+        │   │   ├── Nav.tsx
+        │   │   ├── ProtectedRoute.tsx
+        │   │   └── ui/     # Reusable UI components
+        │   ├── lib/        # Shared utilities
+        │   │   ├── api/    # API client, config, backend proxy
+        │   │   ├── auth/   # Authentication, permissions
+        │   │   ├── i18n/   # Internationalization
+        │   │   └── utils/  # Utility functions (expenseUtils, incomeUtils, taxUtils)
+        │   ├── themes/     # Theme system (default, maneki-neko)
+        │   └── index.ts    # Public API exports
+        │
+        ├── mission-control/ # Mission control module
+        │   ├── app/        # Dashboard, check-in pages
+        │   ├── components/ # Dashboard, MissionControlDashboard
+        │   ├── types/      # checkIn types
+        │   └── index.ts     # Module exports
+        │
+        ├── spending-trips/ # Spending & trips module
+        │   ├── app/        # Expenses, projects, reimbursements pages
+        │   ├── components/ # ExpenseList, ReimbursementSummary, etc.
+        │   ├── types/      # expense, project types
+        │   └── index.ts     # Module exports
+        │
+        ├── operations/     # Operations module
+        │   ├── app/        # Salaries, employees, utilities, etc.
+        │   ├── components/ # SalaryDashboard, EmployeeDashboard, etc.
+        │   └── index.ts    # Module exports
+        │
+        ├── insights/       # Insights & reporting module
+        │   ├── app/        # Income, tax, reports, account balance pages
+        │   ├── components/ # IncomeDashboard, TaxDashboard, FinancialOverview, etc.
+        │   └── index.ts    # Module exports
+        │
+        ├── moduleRegistry.ts # Module registry
+        └── types.ts        # Module type definitions
+```
+
+## Module Architecture
+
+### Module Structure
+
+Each module follows this structure:
+
+```
+modules/<module-name>/
+├── app/                    # Next.js App Router pages (module's routes)
+│   └── <route>/
+│       └── page.tsx       # Page component
+├── components/             # Module-specific components
+├── hooks/                  # Module-specific hooks (optional)
+├── api/                    # API client functions (optional)
+├── i18n/                   # Module-specific translations (optional)
+├── types.ts                # Module-specific types
+├── config.ts               # Module configuration (optional)
+└── index.ts                # Public API exports + module definition
+```
+
+### Module Types
+
+1. **Core Module** (`modules/core/`)
+   - Always enabled (no feature flag)
+   - Contains shared utilities, components, auth, themes
+   - Provides: StatCard, LoadingSpinner, Pagination, PDFViewer, ThemeProvider, Nav, ProtectedRoute
+   - Provides: API clients, auth utilities, i18n, expenseUtils, incomeUtils, taxUtils
+
+2. **Mission Control Module** (`modules/mission-control/`)
+   - Main dashboard and check-in functionality
+   - Routes: `/`, `/dashboard`, `/check-in`
+
+3. **Spending Trips Module** (`modules/spending-trips/`)
+   - Expenses, projects, reimbursements
+   - Routes: `/expenses`, `/projects`, `/reimbursements`
+
+4. **Operations Module** (`modules/operations/`)
+   - Salaries, employees, utilities, fuel, equipment, company info
+   - Routes: `/salaries`, `/employees`, `/utilities`, `/fuel`, `/equipment`, `/company`
+
+5. **Insights Module** (`modules/insights/`)
+   - Income, tax, reports, account balance
+   - Routes: `/income`, `/tax`, `/reports`, `/account-balance`, `/historical`
+
+### Route Registration Pattern
+
+**Next.js requires routes to exist in the `app/` directory** at the root level. However, we keep the actual implementation in the module's `app/` directory and use thin re-exports:
+
+**Module's app directory** (`modules/spending-trips/app/expenses/page.tsx`):
+```typescript
+'use client'
+
+export default function ExpensesPage() {
+  // Full implementation here
+}
+```
+
+**Main app directory** (`app/expenses/page.tsx`):
+```typescript
+'use client'
+
+// Re-export from module - Next.js requires routes in app/ directory
+// but the actual implementation lives in the module
+export { default } from '@/modules/spending-trips/app/expenses/page'
+```
+
+This pattern allows:
+- ✅ Modules to be self-contained (all code in module directory)
+- ✅ Next.js routing to work (routes exist in `app/`)
+- ✅ Easy module toggling (just remove/comment the re-export)
+- ✅ Clear ownership (module owns its routes)
+
+## File Paths
+
+### Data Storage
+- **Database**: MongoDB - All expenses, income, tax payments, and other financial data
+- **PDF Files**: `../data/2025/{category}/{filename}` - Receipts and documents
+- **Legacy Files** (for migration only):
+  - `../assets/generated/expense_reimbursement.csv` - Migrated to MongoDB
+  - `../assets/all_income_histories.json` - Migrated to MongoDB
+  - `../assets/tax_payments.json` - Migrated to MongoDB
+
+### Data Access
+**All data is accessed via Backend API** - Frontend should NEVER access files directly:
+```typescript
+// ✅ CORRECT: Use API routes
+const response = await fetch('/api/expenses')
+const { expenses, stats } = await response.json()
+
+// ❌ WRONG: Direct file access
+// const csv = fs.readFileSync('...') // DON'T DO THIS
+```
+
+## Import Patterns
+
+### Core Module Imports
+
+**Shared Components**:
+```typescript
+// ✅ CORRECT: Import from core module
+import { StatCard, LoadingSpinner, Pagination, PDFViewer } from '@/modules/core'
+import { ThemeProvider, useTheme } from '@/modules/core'
+import { Nav, ProtectedRoute } from '@/modules/core'
+```
+
+**Shared Utilities**:
+```typescript
+// ✅ CORRECT: Import utilities from core module
+import { loadExpenses, calculateStats } from '@/modules/core'
+import { loadIncomeData, calculateIncomeStats } from '@/modules/core'
+import { loadTaxData, calculateTaxStats } from '@/modules/core'
+import { formatCurrency } from '@/modules/core'
+```
+
+**Auth & API**:
+```typescript
+// ✅ CORRECT: Import auth and API from core module
+import { useAuth, UserRole } from '@/modules/core'
+import { canCreate, canEdit, canDelete } from '@/modules/core'
+import { apiClient, backendProxy } from '@/modules/core'
+```
+
+**Types**:
+```typescript
+// ✅ CORRECT: Import types from appropriate modules
+import type { Expense } from '@/modules/spending-trips'
+import type { Project } from '@/modules/spending-trips'
+import type { CheckIn } from '@/modules/mission-control'
+```
+
+### Module-Specific Imports
+
+**Within a Module** (use relative paths):
+```typescript
+// ✅ CORRECT: Relative imports within same module
+import ExpenseList from '../components/ExpenseList'
+import { ExpenseCategory } from '../types/expense'
+```
+
+**Cross-Module Imports** (use module paths):
+```typescript
+// ✅ CORRECT: Import from other modules via their index
+import { StatCard } from '@/modules/core'
+import { IncomeDashboard } from '@/modules/insights'
+```
+
+**❌ WRONG**:
+```typescript
+// ❌ Don't import from old paths
+import StatCard from '@/components/StatCard'  // OLD - removed
+import { loadExpenses } from '@/lib/expenseUtils'  // OLD - removed
+
+// ❌ Don't import module internals directly
+import ExpenseList from '@/modules/spending-trips/components/ExpenseList'  // Use index.ts instead
+```
+
+## Component Categories
+
+### 1. Dashboard Components
+**Purpose**: Main page orchestrators that display financial data.
+
+**Available Components**:
+- `modules/mission-control/components/Dashboard.tsx` - Main expense dashboard (home page)
+- `modules/insights/components/IncomeDashboard.tsx` - Income tracking with year filtering and charts
+- `modules/insights/components/FinancialOverview.tsx` - Combined income vs expenses overview
+
+**Guidelines**:
+- ✅ Fetch data from API routes
+- ✅ Handle loading and error states
+- ✅ Compose smaller components
+- ✅ Keep under 200 lines
+- ✅ Import shared components from `@/modules/core`
+
+**Example**:
+```typescript
+import { StatCard, LoadingSpinner } from '@/modules/core'
+import { ExpenseList, ReimbursementSummary } from '@/modules/spending-trips'
+import { CategoryChart, MonthlyChart } from '@/modules/insights'
+
+export default function Dashboard() {
+  const [expenses, setExpenses] = useState<Expense[]>([])
+  const [stats, setStats] = useState<ExpenseStats | null>(null)
+
+  useEffect(() => {
+    fetch('/api/expenses')
+      .then((res) => res.json())
+      .then((data) => {
+        setExpenses(data.expenses)
+        setStats(data.stats)
+      })
+  }, [])
+
+  return (
+    <div>
+      <ReimbursementSummary expenses={expenses} stats={stats} />
+      <CategoryChart stats={stats} />
+      <ExpenseList expenses={expenses} />
+    </div>
+  )
+}
+```
+
+### 2. Chart Components
+**Purpose**: Data visualization using Recharts.
+
+**Available Components**:
+- `modules/insights/components/CategoryChart.tsx` - Pie chart for expense categories
+- `modules/insights/components/MonthlyChart.tsx` - Bar chart for monthly expenses
+- Income charts in `modules/insights/components/IncomeDashboard.tsx` - Yearly trends, monthly breakdowns, pie charts
+
+**Guidelines**:
+- ✅ Use Recharts components
+- ✅ Format currency as THB (฿)
+- ✅ Responsive containers
+- ✅ Tooltips with formatted values
+- ✅ Import `formatCurrency` from `@/modules/core`
+
+**Example**:
+```typescript
+import { formatCurrency } from '@/modules/core'
+
+<ResponsiveContainer width="100%" height={300}>
+  <BarChart data={monthlyData}>
+    <CartesianGrid strokeDasharray="3 3" />
+    <XAxis dataKey="month" />
+    <YAxis />
+    <Tooltip formatter={(value: number) => formatCurrency(value)} />
+    <Bar dataKey="amount" fill="#8884d8" />
+  </BarChart>
+</ResponsiveContainer>
+```
+
+### 3. List Components
+**Purpose**: Display tabular data with pagination.
+
+**Available Components**:
+- `modules/spending-trips/components/ExpenseList.tsx` - Expense table with filtering, pagination, and PDF viewing
+- Income table in `modules/insights/components/IncomeDashboard.tsx` - Income records with sorting and pagination
+- Tax table in `modules/insights/components/TaxDashboard.tsx` - Tax payment records with pagination
+
+**Guidelines**:
+- ✅ Sortable columns
+- ✅ Filterable data
+- ✅ Responsive tables
+- ✅ Format currency consistently (use `formatCurrency` from `@/modules/core`)
+- ✅ Pagination for large datasets (10-15 items per page) - use `Pagination` from `@/modules/core`
+- ✅ Clickable receipt files to view PDFs - use `PDFViewer` from `@/modules/core`
+- ✅ All table fields visible (Date, Category, Description, Amount, Currency, Receipt, Notes)
+
+### 4. Utility Components (Core Module)
+**Purpose**: Reusable UI elements shared across all modules.
+
+**Available Components** (from `@/modules/core`):
+- `StatCard` - Statistics display card
+- `LoadingSpinner` - Reusable loading spinner with animations
+- `Pagination` - Pagination component for tables
+- `PDFViewer` - Modal component for viewing PDFs and images
+- `ThemeProvider` - Context provider for dark/light mode
+- `ThemeToggle` - Button to toggle between dark and light themes
+- `Nav` - Navigation bar (reads from module registry)
+- `ProtectedRoute` - Route protection component for authentication
+- `ErrorMessage` - Error message display
+- `SuccessMessage` - Success message display
+- `EmptyState` - Empty state display
+- `ErrorBoundary` - React error boundary for error handling
+- `GlobalErrorHandler` - Global error handler for unhandled errors
+- `Card` - Reusable card container components
+
+**Usage**:
+```typescript
+// ✅ CORRECT: Import from core module
+import { StatCard, LoadingSpinner, Pagination, PDFViewer } from '@/modules/core'
+import { ThemeProvider, useTheme } from '@/modules/core'
+import { Nav, ProtectedRoute } from '@/modules/core'
+```
+
+## API Routes
+
+### `/api/expenses`
+**Purpose**: Load and calculate expense statistics.
+
+**Response**:
+```typescript
+{
+  expenses: Expense[]
+  stats: ExpenseStats
+}
+```
+
+**Usage**:
+```typescript
+const response = await fetch('/api/expenses')
+const { expenses, stats } = await response.json()
+```
+
+### `/api/income`
+**Purpose**: Load and calculate income statistics with filtering.
+
+**Query Parameters**:
+- `year` - Filter by year (optional, default: 'all')
+- `sortBy` - Sort field: 'date' | 'amount' | 'netIncome' (optional)
+- `order` - Sort order: 'asc' | 'desc' (optional)
+
+**Response**:
+```typescript
+{
+  income: IncomeRecord[]
+  stats: IncomeStats
+}
+```
+
+**Usage**:
+```typescript
+const response = await fetch('/api/income?year=2025&sortBy=date&order=desc')
+const { income, stats } = await response.json()
+```
+
+### `/api/tax`
+**Purpose**: Load and calculate tax payment statistics with filtering.
+
+**Query Parameters**:
+- `year` - Filter by year (optional, default: 'all')
+- `status` - Filter by status: 'paid' | 'pending' | 'all' (optional)
+- `sortBy` - Sort field: 'date' | 'month' | 'amount' (optional)
+- `order` - Sort order: 'asc' | 'desc' (optional)
+
+**Response**:
+```typescript
+{
+  tax: TaxPayment[]
+  stats: TaxStats
+}
+```
+
+**Usage**:
+```typescript
+const response = await fetch('/api/tax?year=2025&status=paid&sortBy=month&order=asc')
+const { tax, stats } = await response.json()
+```
+
+### `/api/files`
+**Purpose**: Serve PDF and image files from the data directory.
+
+**Query Parameters**:
+- `path` - File path or filename (required)
+
+**Response**: Binary file content with appropriate Content-Type header
+
+**Usage**:
+```typescript
+const fileUrl = `/api/files?path=${encodeURIComponent(fileName)}`
+// Used by PDFViewer component to display PDFs inline
+```
+
+## Data Utilities
+
+### Expense Utilities (`modules/core/lib/utils/expenseUtils.ts`)
+- `loadExpenses()` - Fetch expenses from backend API (`/api/expenses`)
+- `calculateStats()` - Calculate expense statistics (or use backend stats)
+- `filterExpenses()` - Client-side filtering (backend also supports filtering)
+
+**Import**:
+```typescript
+import { loadExpenses, calculateStats } from '@/modules/core'
+```
+
+### Income Utilities (`modules/core/lib/utils/incomeUtils.ts`)
+- `loadIncomeData()` - Fetch income from backend API (`/api/income`)
+- `calculateIncomeStats()` - Calculate income statistics (or use backend stats)
+- `filterIncomeByYear()` - Client-side filtering (backend supports year filter)
+- `sortIncomeData()` - Client-side sorting (backend supports sorting)
+
+**Import**:
+```typescript
+import { loadIncomeData, calculateIncomeStats } from '@/modules/core'
+```
+
+### Tax Utilities (`modules/core/lib/utils/taxUtils.ts`)
+- `loadTaxData()` - Fetch tax payments from backend API (`/api/tax`)
+- `calculateTaxStats()` - Calculate tax payment statistics (or use backend stats)
+- `filterTaxByYear()` - Client-side filtering (backend supports year filter)
+- `filterTaxByStatus()` - Client-side filtering (backend supports status filter)
+- `sortTaxData()` - Client-side sorting (backend supports sorting)
+
+**Import**:
+```typescript
+import { loadTaxData, calculateTaxStats } from '@/modules/core'
+```
+
+**Note**: All utilities now fetch from backend API instead of reading files directly. All utilities are exported from `@/modules/core`.
+
+## Best Practices
+
+### 1. Module Organization
+- ✅ Keep modules self-contained (all related code in module directory)
+- ✅ Export public API via `index.ts` (don't import module internals directly)
+- ✅ Use relative paths for imports within the same module
+- ✅ Use module paths (`@/modules/<module-name>`) for cross-module imports
+- ✅ Import shared components/utilities from `@/modules/core`
+- ✅ Keep modules independent (modules shouldn't import from other modules' internals)
+
+### 2. Data Fetching
+- ✅ Use `useEffect` for initial data loading
+- ✅ Handle loading states with `LoadingSpinner` from `@/modules/core`
+- ✅ Handle error states gracefully (backend may be unavailable)
+- ✅ Fetch from backend API via `/api/*` routes (which proxy to backend)
+- ✅ Handle backend connection failures gracefully (show empty states)
+- ✅ Never access files directly from frontend components
+- ✅ Use utilities from `@/modules/core` (loadExpenses, loadIncomeData, etc.)
+
+### 3. Currency Formatting
+- ✅ Always display amounts in THB (Thai Baht)
+- ✅ Use `formatCurrency` utility from `@/modules/core`:
+  ```typescript
+  import { formatCurrency } from '@/modules/core'
+  formatCurrency(amount) // Returns "฿1,234.56"
+  ```
+- ✅ Include 2 decimal places for precision consistently across all components
+
+### 4. TypeScript Types
+- ✅ Define interfaces for all data structures
+- ✅ Import types from appropriate modules:
+  ```typescript
+  import type { Expense } from '@/modules/spending-trips'
+  import type { Project } from '@/modules/spending-trips'
+  import type { CheckIn } from '@/modules/mission-control'
+  ```
+- ✅ Use types from module exports, not direct file imports
+
+### 5. Component Organization
+- ✅ Keep components focused on single responsibility
+- ✅ Extract reusable logic to utilities (in `modules/core/lib/utils/`)
+- ✅ Use composition over large monolithic components
+- ✅ Module-specific components go in `modules/<module>/components/`
+- ✅ Shared components go in `modules/core/components/`
+
+### 6. State Management
+- ✅ Use `useState` for component state
+- ✅ Use `useEffect` for side effects
+- ✅ Fetch data in page components, pass to children
+- ✅ Use `useAuth` from `@/modules/core` for authentication state
+
+### 7. Chart Data Preparation
+- ✅ Prepare data in parent components
+- ✅ Format data for Recharts format
+- ✅ Handle empty data gracefully
+- ✅ Use `formatCurrency` from `@/modules/core` for tooltips
+
+### 8. Dark Mode Support
+- ✅ Use `ThemeProvider` from `@/modules/core` to wrap the app in `layout.tsx`
+- ✅ Use `useTheme` hook from `@/modules/core`:
+  ```typescript
+  import { useTheme } from '@/modules/core'
+  const { theme, setTheme } = useTheme()
+  ```
+- ✅ Add `dark:` prefix classes for all UI elements
+- ✅ Use `transition-colors` for smooth theme switching
+- ✅ Store theme preference in localStorage (handled by ThemeProvider)
+
+### 9. Pagination
+- ✅ Use `Pagination` component from `@/modules/core` for all tables with >10 items
+- ✅ Default items per page: 10-15 items
+- ✅ Reset to page 1 when filters change
+- ✅ Show item count and page navigation
+
+**Example**:
+```typescript
+import { Pagination } from '@/modules/core'
+
+<Pagination
+  currentPage={currentPage}
+  totalPages={totalPages}
+  onPageChange={setCurrentPage}
+  totalItems={items.length}
+/>
+```
+
+### 10. PDF Viewing
+- ✅ Use `PDFViewer` component from `@/modules/core` for modal PDF display
+- ✅ Click on receipt file names to open PDF viewer
+- ✅ Support PDF and image files (JPEG, PNG)
+- ✅ Use `/api/files` route to serve files securely
+- ✅ Include download and open in new tab options
+
+**Example**:
+```typescript
+import { PDFViewer } from '@/modules/core'
+
+<PDFViewer
+  isOpen={isOpen}
+  onClose={() => setIsOpen(false)}
+  fileUrl={`/api/files?path=${encodeURIComponent(fileName)}`}
+/>
+```
+
+### 11. Authentication & Authorization
+- ✅ Use `ProtectedRoute` component from `@/modules/core` for route protection
+- ✅ Use `useAuth` hook from `@/modules/core` for authentication state
+- ✅ Use permission utilities from `@/modules/core`:
+  ```typescript
+  import { canCreate, canEdit, canDelete, isAdmin } from '@/modules/core'
+  ```
+- ✅ Import `UserRole` type from `@/modules/core`
+
+## Navigation Structure
+
+```
+/                    → Dashboard (mission-control module)
+/landing             → Landing page (core module)
+/login               → Login page (core module)
+/profile             → User profile page (core module)
+/expenses            → All expenses list (spending-trips module)
+/projects            → Projects (spending-trips module)
+/reimbursements      → Reimbursements (spending-trips module)
+/income              → Income dashboard (insights module)
+/tax                 → Tax payment dashboard (insights module)
+/reports             → Detailed reports (insights module)
+/account-balance     → Account balance (insights module)
+/salaries            → Salaries (operations module)
+/employees           → Employees (operations module)
+/utilities           → Utilities (operations module)
+/fuel                → Fuel expenses (operations module)
+/equipment           → Equipment (operations module)
+/company             → Company info (operations module)
+/activity-logs        → Activity logs (core module)
+/login-logs           → Login logs (core module)
+```
+
+## Adding New Features
+
+When adding new financial tracking features:
+
+1. **Determine Module**: Decide which module the feature belongs to (or create new module)
+2. **Create API route**: `app/api/{feature}/route.ts` (if needed)
+3. **Create utility**: Add to appropriate module's utilities or `modules/core/lib/utils/` if shared
+4. **Create component**: Add to appropriate module's `components/` directory
+5. **Create page**: Add to appropriate module's `app/{feature}/page.tsx`
+6. **Create route re-export**: `app/{feature}/page.tsx` → re-export from module
+7. **Add navigation**: Update module's `index.ts` to include nav groups
+8. **Export from module**: Add exports to module's `index.ts`
+
+### Example: Adding Tax Tracking (Already Implemented)
+
+```typescript
+// modules/insights/lib/utils/taxUtils.ts (or core if shared)
+export function loadTaxData() { ... }
+export function calculateTaxStats() { ... }
+
+// app/api/tax/route.ts
+export async function GET() { ... }
+
+// modules/insights/components/TaxDashboard.tsx
+export default function TaxDashboard() { 
+  // Includes pagination, dark mode, filtering, charts
+  import { StatCard, LoadingSpinner } from '@/modules/core'
+}
+
+// modules/insights/app/tax/page.tsx
+export default function TaxPage() { ... }
+
+// app/tax/page.tsx (re-export)
+export { default } from '@/modules/insights/app/tax/page'
+```
+
+## Code Quality Standards
+
+### ✅ DO
+- Use TypeScript for all components
+- Define explicit interfaces for all data structures
+- Handle loading and error states
+- Format currency consistently using `formatCurrency` from `@/modules/core`
+- Use responsive design (Tailwind classes)
+- Extract data logic to utilities (in `modules/core/lib/utils/` or module-specific)
+- Use API routes for data access
+- Keep components under 200 lines
+- Add dark mode support to all components (`dark:` classes)
+- Use `useTheme` from `@/modules/core` for theme access
+- Use fluid typography classes (`text-fluid-*`) for all text to enable font size adjustment
+- All text automatically scales with user's font size preference (small/normal/large)
+- **Prefer Typography Components**: Use `Text`, `Label`, `Paragraph`, `Heading`, `Caption`, `Code`, `Badge` from `@/modules/core` instead of raw HTML elements
+- Typography components automatically handle font size adjustment, responsive scaling, and theme colors
+- **Never use raw HTML text elements**: Replace all `<h1>`, `<h2>`, `<p>`, `<span>`, `<label>` with typography components
+- **Use semantic components**: Prefer `Heading`, `Paragraph`, `Label` over generic `Text` when appropriate
+- Add pagination to tables with >10 items using `Pagination` from `@/modules/core`
+- Make receipt files clickable to view PDFs using `PDFViewer` from `@/modules/core`
+- Show all table fields (Date, Category, Description, Amount, Currency, Receipt, Notes)
+- Use proper dropdown styling with dark mode support
+- Add transition effects for theme switching
+- Import shared components/utilities from `@/modules/core`
+- Use module paths for cross-module imports
+- Export public API via module `index.ts` files
+
+### ❌ DON'T
+- Access files directly from components (use backend API)
+- Access MongoDB directly from frontend (use backend API)
+- Hardcode file paths (use API routes)
+- Mix data fetching logic in components (use utilities)
+- Skip error handling (especially backend connection failures)
+- Use inline styles (use Tailwind)
+- Create overly large components
+- Duplicate data formatting logic
+- Forget dark mode classes on new components
+- Show all table rows without pagination (>10 items)
+- Skip PDF viewing functionality for receipt files
+- Assume backend is always available (handle ECONNREFUSED errors)
+- Import from old paths (`@/components`, `@/lib`, `@/types`) - use `@/modules/core` instead
+- Import module internals directly - use module `index.ts` exports
+- Create circular dependencies between modules
+
+## Year-Based Organization
+
+The project uses year-based organization for scalability:
+- Data files: `data/{year}/`
+- Future years (2026, 2027, etc.) can be added easily
+- Scripts support year parameter (default: '2025')
+- Web app can filter by year
+
+## Financial Monitoring Features
+
+### Expense Tracking (spending-trips module)
+- Category breakdown (Hotel, Flight, Restaurant, etc.)
+- Monthly trends
+- Reimbursement status
+- PDF receipt extraction
+
+### Income Tracking (insights module)
+- Yearly income trends
+- Monthly breakdowns
+- WHT (Withholding Tax) tracking
+- Daily rate tracking
+- Export status
+
+### Financial Overview (insights module)
+- Income vs Expenses comparison
+- Profit margin calculation
+- Year-over-year analysis
+
+### Tax Payment Tracking (insights module)
+- Monthly tax payments (฿3,105/month)
+- Accounting fees (฿2,600/month)
+- Payment status tracking (paid/pending)
+- Yearly and monthly breakdowns
+- Visual charts and statistics
+
+## UI/UX Features
+
+### Dark/Light Mode
+- Theme toggle button in navigation bar (from `@/modules/core`)
+- Persistent theme preference (localStorage) - handled by `ThemeProvider`
+- System preference detection
+- Smooth transitions between themes
+- All components support both themes
+
+### Pagination
+- Automatic pagination for tables with >10 items
+- Page size: 10-15 items per page (configurable)
+- Shows current page, total pages, item count
+- Previous/Next navigation
+- Page number buttons with ellipsis for large page counts
+- Resets to page 1 when filters change
+- Use `Pagination` component from `@/modules/core`
+
+### PDF Viewing
+- Click any receipt file name to view PDF
+- Modal viewer with full-screen support
+- Download and open in new tab options
+- Supports PDF and image files (JPEG, PNG)
+- Secure file serving via `/api/files` route
+- Automatic file location detection
+- Use `PDFViewer` component from `@/modules/core`
+
+### Table Improvements
+- All fields visible: Date, Category, Description, Amount, Currency, Receipt, Notes
+- Clickable receipt files with eye icon
+- Hover effects on table rows
+- Responsive design with horizontal scroll on mobile
+- Dark mode support for all table elements
+- Proper column alignment and spacing
+
+### Dropdown Improvements
+- Consistent styling across all dropdowns
+- Dark mode support
+- Proper focus states
+- Better visual hierarchy
+- Default values displayed correctly
+
+### Loading Animations
+- Multi-ring spinner (outer + inner rings + center dot)
+- Bouncing dots animation for loading states
+- Pulse and shimmer effects
+- Smooth transitions between states
+- Loading states on login/authentication
+- Reusable `LoadingSpinner` component from `@/modules/core`
+
+### Profile Page
+- User profile information display
+- Profile picture support (Google OAuth)
+- Role badges (admin/user/viewer) with color coding
+- Active/Inactive status indicators
+- Permissions display
+- Account creation and last login dates
+- Responsive design with dark mode support
+- Logout and refresh functionality
+
+### Responsive Design
+- Mobile-first approach with Tailwind breakpoints
+- `sm:`, `md:`, `lg:`, `xl:` breakpoints used throughout
+- Flexible layouts that adapt to screen size
+- Navigation works on all screen sizes (mobile menu)
+- Tables scroll horizontally on mobile
+- Cards stack vertically on mobile
+- Profile page fully responsive
+
+### Font Size Adjustment System
+- **Three levels**: Small (87.5%), Normal (100% - default), Large (112.5%)
+- **Global scaling**: All text scales proportionally based on user preference
+- **Responsive**: Works with fluid typography system (scales with viewport and container)
+- **Persistent**: Preference saved in localStorage
+- **Accessible**: Available in Profile page and Navbar user menu
+- **Implementation**: Uses CSS custom property `--font-size-multiplier` applied to all font sizes
+- **Components**: Use `FontSizeSelector` from `@/modules/core` to add font size controls
+- **Usage**: All text automatically scales - no component changes needed when using fluid typography classes
+- **Best Practice**: Always use `text-fluid-*` classes or Tailwind's responsive font size utilities for automatic scaling
+
+### Typography Components System
+- **Centralized Components**: `Text`, `Label`, `Paragraph`, `Heading` from `@/modules/core`
+- **Automatic Scaling**: All typography components respect font size adjustment and fluid typography
+- **Semantic HTML**: Components render appropriate HTML elements (h1-h6, p, label, span)
+- **Type-Safe**: Full TypeScript support with exported types (`TextSize`, `TextWeight`, `TextColor`, `HeadingLevel`)
+- **Theme-Aware**: Colors adapt to current theme automatically
+- **Container-Relative**: Support for container-relative scaling when needed
+- **Best Practice**: Always use typography components instead of raw HTML text elements for consistency
+
+**Example Usage**:
+```tsx
+import { Heading, Paragraph, Label, Text } from '@/modules/core'
+
+// Semantic heading with automatic size
+<Heading level={1}>Main Title</Heading>
+
+// Paragraph with alignment
+<Paragraph align="center" color="secondary">Description text</Paragraph>
+
+// Form label with required indicator
+<Label htmlFor="email" required>Email Address</Label>
+
+// Custom text with full control
+<Text size="lg" weight="bold" color="primary">Custom text</Text>
+```
+
+### Authentication & Authorization
+- Google OAuth 2.0 integration
+- Protected routes using `ProtectedRoute` component from `@/modules/core`
+- Role-based access control (admin/user/viewer)
+- User context via `AuthProvider` from `@/modules/core`
+- Login/logout functionality
+- Profile page accessible from navigation
+- Use `useAuth` hook from `@/modules/core`
+- Use permission utilities (`canCreate`, `canEdit`, etc.) from `@/modules/core`
+
+This structure makes the financial tracking system maintainable, scalable, and easy to extend for future years. The modular architecture allows features to be developed independently and enables easy feature flagging and module toggling.

@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: flying-cloud-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin123
+      MONGO_INITDB_DATABASE: flying_cloud
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - flying-cloud-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: flying-cloud-backend
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    environment:
+      MONGODB_URI: mongodb://admin:admin123@mongodb:27017/flying_cloud?authSource=admin
+      PORT: 3002
+      NODE_ENV: development
+      FRONTEND_URL: http://localhost:3003
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - flying-cloud-network
+    volumes:
+      - ./backend:/app
+      - /app/build
+      - /app/.gradle
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: flying-cloud-frontend
+    restart: unless-stopped
+    ports:
+      - "3003:3003"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:3002
+      NODE_ENV: development
+    depends_on:
+      - backend
+    networks:
+      - flying-cloud-network
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+
+networks:
+  flying-cloud-network:
+    driver: bridge
+
+volumes:
+  mongodb_data:

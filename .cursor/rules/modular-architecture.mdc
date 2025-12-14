@@ -1,0 +1,187 @@
+---
+alwaysApply: true
+---
+
+# Modular Architecture - All Services
+
+This document defines the modular architecture pattern used across **all three services** (backend, frontend, extraction-service).
+
+## Architecture Overview
+
+All services follow the same **plug-in module architecture**:
+- **Backend** (Node.js/Express) - Port 3001
+- **Frontend** (Next.js) - Port 3000
+- **Extraction Service** (FastAPI/Python) - Port 8000
+
+## Common Module Pattern
+
+### Module Structure
+```
+modules/
+├── core/              # Core module (always enabled)
+│   ├── config/        # Configuration
+│   ├── middleware/    # Middleware (backend/extraction)
+│   ├── routes/        # Routes/endpoints
+│   ├── utils/         # Shared utilities
+│   ├── models/        # Data models (backend)
+│   └── index.ts/py    # Module registration
+│
+├── <feature-module>/  # Feature-specific modules
+│   ├── routes/        # Module routes
+│   ├── components/    # UI components (frontend)
+│   ├── services/      # Business logic (extraction)
+│   ├── models/        # Data models
+│   └── index.ts/py    # Module registration
+│
+└── moduleRegistry.ts/py  # Central registry
+```
+
+### Module Registration
+
+**Backend (TypeScript)**:
+```typescript
+// modules/my-module/index.ts
+export function registerMyModule(app: Application): void {
+  app.use('/api/my-module', myModuleRouter)
+}
+
+// moduleRegistry.ts
+export function registerAllModules(app: Application): void {
+  registerCoreModule(app)  // Always first
+  registerMyModule(app)
+}
+```
+
+**Frontend (TypeScript)**:
+```typescript
+// modules/my-module/index.ts
+export const myModule: FrontendModule = {
+  id: 'my-module',
+  name: 'My Module',
+  enabled: true,
+  navGroups: [...],
+}
+
+// moduleRegistry.ts
+export const enabledModules = [myModule, ...]
+```
+
+**Extraction Service (Python)**:
+```python
+# modules/my-module/index.py
+def register_my_module(app: FastAPI, service: MyService) -> None:
+    app.include_router(router, prefix="/my-module")
+
+# module_registry.py
+def register_all_modules(app, services):
+    register_core_module(app, services)  # Always first
+    register_my_module(app, service)
+```
+
+## Module Disabling
+
+All services support disabling modules via environment variables:
+
+**Backend**:
+```bash
+DISABLED_MODULES=ai,conversion
+```
+
+**Frontend**:
+```bash
+NEXT_PUBLIC_DISABLED_MODULES=ai,conversion
+```
+
+**Extraction Service**:
+```bash
+DISABLED_MODULES=ai,conversion
+```
+
+## Import Patterns
+
+### Backend
+```typescript
+// ✅ CORRECT: Import from core module
+import { logger } from '../modules/core/utils/logger.js'
+import { authenticate } from '../modules/core/middleware/auth.js'
+
+// ✅ CORRECT: Import from other modules
+import Expense from '../../spending-trips/models/Expense.js'
+
+// ❌ WRONG: Old paths (all removed)
+import Expense from '../models/Expense.js'  // OLD - removed
+```
+
+### Frontend
+```typescript
+// ✅ CORRECT: Import from core module
+import { StatCard, LoadingSpinner } from '@/modules/core'
+import { useAuth } from '@/modules/core'
+
+// ✅ CORRECT: Import from other modules
+import type { Expense } from '@/modules/spending-trips'
+
+// ❌ WRONG: Old paths
+import StatCard from '@/components/StatCard'  // OLD - removed
+```
+
+### Extraction Service
+```python
+# ✅ CORRECT: Import from core module
+from modules.core.utils.logger import logger
+from modules.core.utils.extraction_utils import detect_currency
+
+# ✅ CORRECT: Import from other modules
+from modules.extraction.services.extraction_service import ExtractionService
+
+# ❌ WRONG: Old paths
+from extraction.logger import logger  # OLD - use modules.core.utils.logger
+```
+
+## Best Practices
+
+1. **Core Module Always First**: Core module is always registered first
+2. **Self-Contained**: All module code lives in module directory
+3. **Clear Boundaries**: Modules don't import from other modules' internals
+4. **Service Injection**: Services injected via module registration
+5. **Feature Flags**: All modules support disabling via environment variables
+6. **Consistent Patterns**: All services follow the same architectural patterns
+
+## Project Structure
+
+All services follow the organized project structure:
+- **Deployment**: `deployment/` - All deployment files (k8s, manifests, scripts)
+- **Documentation**: `docs/` - Organized by topic (architecture, deployment, development)
+- **Data**: `data/` - Source PDF receipts (year-based organization)
+- **Assets**: `assets/` - Static assets (company, legacy, generated)
+- **Uploads**: `uploads/` - Runtime uploads (gitignored)
+
+See `.cursor/rules/project-structure.mdc` for complete directory structure.
+
+## Module Registry Pattern
+
+All services use a central registry:
+
+**Backend**: `backend/src/moduleRegistry.ts`
+**Frontend**: `frontend/modules/moduleRegistry.ts`
+**Extraction Service**: `extraction-service/module_registry.py`
+
+The registry:
+- Discovers all modules
+- Filters disabled modules
+- Registers modules in order
+- Injects dependencies
+
+## Adding a New Module
+
+1. Create module directory: `modules/my-module/`
+2. Add module structure (routes, components, services, etc.)
+3. Create `index.ts/py` with registration function
+4. Add to module registry
+5. Follow service-specific patterns (see service-specific rules)
+
+## Service-Specific Details
+
+- **Backend**: See `.cursor/rules/nodejs.mdc`
+- **Frontend**: See `.cursor/rules/next.mdc`
+- **Extraction Service**: See `.cursor/rules/python.mdc`
